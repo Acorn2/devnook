@@ -7,6 +7,7 @@ pub mod ipc;
 pub mod model;
 pub mod process;
 mod process_kind;
+mod project_pages;
 pub mod scanner;
 pub mod secrets;
 pub mod service_drafts;

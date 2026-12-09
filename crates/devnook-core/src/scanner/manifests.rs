@@ -1,7 +1,8 @@
 //! Static discovery only: none of these project files is evaluated or executed.
 use super::{plain_file, read_manifest};
+use glob::{MatchOptions, Pattern};
 use quick_xml::{events::Event, Reader};
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 mod python;
 pub(crate) use python::uvicorn_entrypoint;
@@ -308,6 +309,50 @@ fn yaml_list(text: &str, key: &str) -> Result<Vec<String>, ()> {
         return Err(());
     }
     Ok(values)
+}
+
+pub(crate) fn pnpm_workspace_members<'a>(
+    workspace: &Path,
+    directories: impl IntoIterator<Item = &'a str>,
+) -> HashSet<&'a str> {
+    let Some(text) = read_manifest(&workspace.join("pnpm-workspace.yaml")) else {
+        return HashSet::new();
+    };
+    let Ok(entries) = yaml_list(&text, "packages") else {
+        return HashSet::new();
+    };
+    let mut include = Vec::new();
+    let mut exclude = Vec::new();
+    for entry in &entries {
+        let (text, patterns) = match entry.strip_prefix('!') {
+            Some(text) => (text, &mut exclude),
+            None => (entry.as_str(), &mut include),
+        };
+        let Ok(pattern) = Pattern::new(text.trim_start_matches("./").trim_end_matches('/')) else {
+            return HashSet::new();
+        };
+        patterns.push(pattern);
+    }
+    let options = MatchOptions {
+        case_sensitive: true,
+        require_literal_separator: true,
+        require_literal_leading_dot: true,
+    };
+    directories
+        .into_iter()
+        .filter(|text| {
+            let Ok(relative) = Path::new(text).strip_prefix(workspace) else {
+                return false;
+            };
+            !relative.as_os_str().is_empty()
+                && include
+                    .iter()
+                    .any(|p| p.matches_path_with(relative, options))
+                && !exclude
+                    .iter()
+                    .any(|p| p.matches_path_with(relative, options))
+        })
+        .collect()
 }
 
 fn xml_modules(text: &str) -> Result<Vec<String>, ()> {

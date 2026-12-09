@@ -25,6 +25,36 @@ async fn list_projects(core: State<'_, Arc<Core>>) -> Result<Vec<Project>, Strin
     run(core, |c| c.projects()).await
 }
 #[tauri::command]
+async fn register_project(
+    core: State<'_, Arc<Core>>,
+    input: ProjectRegisterInput,
+) -> Result<Project, String> {
+    run(core, move |c| c.register_project(input)).await
+}
+#[tauri::command]
+async fn save_project_page(
+    core: State<'_, Arc<Core>>,
+    input: ProjectPageInput,
+) -> Result<Project, String> {
+    run(core, move |c| c.save_project_page(input)).await
+}
+#[tauri::command]
+async fn remove_project_page(
+    core: State<'_, Arc<Core>>,
+    project_id: String,
+    page_id: String,
+) -> Result<Project, String> {
+    run(core, move |c| c.remove_project_page(&project_id, &page_id)).await
+}
+#[tauri::command]
+async fn open_project_page(
+    core: State<'_, Arc<Core>>,
+    project_id: String,
+    page_id: String,
+) -> Result<String, String> {
+    run(core, move |c| c.open_project_page(&project_id, &page_id)).await
+}
+#[tauri::command]
 async fn get_settings(core: State<'_, Arc<Core>>) -> Result<Settings, String> {
     run(core, |c| c.settings()).await
 }
@@ -389,6 +419,16 @@ async fn access_audits(core: State<'_, Arc<Core>>) -> Result<Vec<AccessAudit>, S
     .await
 }
 
+#[tauri::command]
+fn cli_executable_path() -> Result<String, String> {
+    std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .map_err(|error| error.to_string())?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| "DevNook executable path is not valid UTF-8".into())
+}
+
 fn main() {
     let arguments: Vec<_> = std::env::args_os().collect();
     if arguments.get(1).is_some_and(|v| v == "--devnook-worker") {
@@ -412,6 +452,9 @@ fn main() {
         }
         return;
     }
+    if devnook_cli::is_cli_invocation(&arguments) {
+        std::process::exit(devnook_cli::run_from_args(arguments));
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -433,12 +476,17 @@ fn main() {
         })
         .on_window_event(tray::window_event)
         .invoke_handler(tauri::generate_handler![
+            register_project,
+            save_project_page,
+            remove_project_page,
+            open_project_page,
             tray::open_main_window,
             tray::take_main_navigation,
             tray::hide_tray,
             tray::resize_tray,
             tray::quit_desktop,
             system_language,
+            cli_executable_path,
             list_projects,
             get_settings,
             list_development_apps,

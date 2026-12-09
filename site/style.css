@@ -1248,23 +1248,6 @@ figcaption {
   font-size: 0.74rem;
   line-height: 1.7;
 }
-.mcp-example {
-  margin-top: 1.5rem;
-  border-top: 1px solid var(--band-line);
-}
-.mcp-example > summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 3.5rem;
-  padding-block: 0.7rem;
-  color: var(--band-ink);
-  font-size: 0.88rem;
-  list-style: none;
-  cursor: pointer;
-}
-.mcp-example > summary::-webkit-details-marker,
 .faq-list summary::-webkit-details-marker,
 .checksum summary::-webkit-details-marker {
   display: none;
@@ -1276,49 +1259,6 @@ figcaption {
 }
 details[open] > summary .summary-plus {
   transform: rotate(45deg);
-}
-.mcp-example .code-panel {
-  margin-top: 0.25rem;
-  overflow: hidden;
-  border: 1px solid var(--band-line);
-  border-radius: 0.9rem;
-  background: oklch(10% 0.015 260 / 0.72);
-}
-.code-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.7rem;
-  padding: 0.6rem 0.95rem;
-  border-bottom: 1px solid var(--band-line);
-  color: var(--band-muted);
-  font: 0.7rem var(--mono);
-  letter-spacing: 0.04em;
-}
-.code-header button {
-  min-height: 2.2rem;
-  padding: 0.35rem 0.65rem;
-  border-radius: 0.5rem;
-  background: oklch(100% 0 0 / 0.08);
-  color: var(--band-ink);
-  font-size: 0.74rem;
-}
-.code-header button:hover {
-  background: oklch(100% 0 0 / 0.14);
-}
-.code-panel pre {
-  padding: 1.05rem 0.95rem;
-  margin: 0;
-  overflow-x: auto;
-  color: var(--band-ink);
-  font: 0.78rem/1.9 var(--mono);
-}
-.code-panel > p {
-  padding: 0.75rem 0.95rem;
-  border-top: 1px solid var(--band-line);
-  color: var(--band-muted);
-  font-size: 0.72rem;
 }
 .questions {
   display: grid;

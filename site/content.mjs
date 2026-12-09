@@ -91,15 +91,10 @@ export const content = {
     agentsEyebrow: '终端与 AI 助手 · 可选',
     agentsTitle: ['桌面之外，', '也能查询同一套状态。'],
     agentsBody:
-      'CLI 与 MCP 让终端和 AI 助手使用桌面中的同一份项目、服务、端口与日志。切换托管后，可从服务详情复制交接指引，让助手继续通过已有配置管理服务。',
+      'CLI 与桌面共享项目、服务、端口与日志。devnook-register Agent Skill 可只读盘点项目的前后端服务和 HTML 页面，经确认后登记到 DevNook。',
     agentsNote:
-      'MCP 默认只读；控制服务需明确创建范围授权并遵循确认流程。接入指引不会自动配置 AI 客户端，聊天结束也不会自动停止服务。',
-    agentsLink: '阅读 CLI / MCP 使用说明',
-    codeLabel: 'MCP / READ-ONLY CONFIGURATION',
-    copy: '复制配置',
-    copied: '已复制',
-    copyFailed: '请选中配置并复制',
-    codeNote: '将 command 替换为本机 DevNook CLI 的绝对路径。',
+      '在侧栏「AI 集成」可以复制 Skill 安装命令和登记话术。终端管理已保存的服务时，沿用 DevNook 的预览和确认流程。',
+    agentsLink: '阅读 CLI 与 Agent Skill 使用说明',
     faqEyebrow: '03 / A FEW THINGS TO KNOW',
     faqTitle: '开始之前，你可能想知道。',
     faqs: [
@@ -110,6 +105,10 @@ export const content = {
       [
         '扫描会修改或运行我的项目吗？',
         '不会。扫描只读取工程清单与目录线索，导入前可以核对候选。扫描、导入和保存服务配置都不会执行项目命令。',
+      ],
+      [
+        '只有脚本和独立 HTML 报告的目录怎么登记？',
+        '即使没有工程清单，也可在扫描面板显式登记目录，再把独立 HTML 报告添加为项目快捷页面。也可以让助手通过 devnook-register Skill 盘点目录并先给出登记预览。安装包功能以对应版本的发布说明为准。',
       ],
       [
         '关闭窗口后，服务还会运行吗？',
@@ -125,7 +124,7 @@ export const content = {
       ],
       [
         '切换后还能让 Codex 或其他 AI 助手管理吗？',
-        '可以。从服务详情复制交接指引，让原会话改用 DevNook CLI / MCP，避免重复执行旧启动命令。AI 与桌面使用同一份配置，控制操作遵循现有授权和确认规则；结束聊天不会自动停止服务。',
+        '可以。将原会话切换到 DevNook CLI，按服务 ID 查询状态与日志。请告知原会话后续使用已保存的配置，避免重复执行旧启动命令。',
       ],
       [
         '支持中文和英文吗？',
@@ -237,7 +236,6 @@ export const content = {
     ],
     cliLabel: '终端查询示例',
     cliNote: '在源码目录构建 CLI 后运行；也可使用可执行文件的绝对路径。',
-    mcpSummary: '配置 AI 助手接入（MCP）',
   },
   en: {
     lang: 'en',
@@ -334,15 +332,10 @@ export const content = {
     agentsEyebrow: 'TERMINAL & AI ASSISTANTS · OPTIONAL',
     agentsTitle: ['The same state,', 'beyond the desktop.'],
     agentsBody:
-      'CLI and MCP give terminals and AI assistants access to the same projects, services, ports, and logs as the desktop. After switching to DevNook, copy the service’s handoff instructions so your assistant can continue using its saved configuration.',
+      'The CLI and desktop share the same projects, services, ports, and logs. The devnook-register Agent Skill inventories project services and HTML pages in read-only mode and registers them after confirmation.',
     agentsNote:
-      'MCP is read-only by default. Service control requires an explicit scoped grant and the relevant confirmations. Instructions do not configure your AI client automatically, and ending a chat does not stop services.',
-    agentsLink: 'Read the CLI / MCP guide',
-    codeLabel: 'MCP / READ-ONLY CONFIGURATION',
-    copy: 'Copy config',
-    copied: 'Copied',
-    copyFailed: 'Select and copy the configuration',
-    codeNote: 'Replace command with the absolute path to your local DevNook CLI.',
+      'Open AI Integration to copy the skill installation command and registration prompt. Terminal commands that control saved services follow DevNook’s preview and confirmation flow.',
+    agentsLink: 'Read the CLI and Agent Skill guide',
     faqEyebrow: '03 / A FEW THINGS TO KNOW',
     faqTitle: 'Before you make yourself at home.',
     faqs: [
@@ -353,6 +346,10 @@ export const content = {
       [
         'Will a scan change or run my project?',
         'No. Scans read manifests and directory metadata, and you review candidates before importing. Scanning, importing, and saving service configuration do not execute project commands.',
+      ],
+      [
+        'How do I register a folder of scripts and standalone HTML reports?',
+        'Register the folder directly from the scan panel, even without a project manifest, then add the HTML reports as project page shortcuts. You can also ask an assistant to inventory the folder and preview the registration with devnook-register. Installer features follow the release notes for that version.',
       ],
       [
         'Do services keep running after I close the window?',
@@ -368,7 +365,7 @@ export const content = {
       ],
       [
         'Can Codex or another AI assistant still manage the service?',
-        'Yes. Copy the handoff instructions from the service details and ask the original session to use DevNook CLI / MCP instead of repeating the old launch command. AI and desktop share the saved configuration and existing authorization and confirmation rules. Ending a chat does not stop the service automatically.',
+        'Yes. The original session can use DevNook CLI to query status and logs by service ID. Ask it to use the saved configuration to avoid duplicate launches.',
       ],
       [
         'Does it support Chinese and English?',
@@ -481,6 +478,5 @@ export const content = {
     cliLabel: 'Terminal query examples',
     cliNote:
       'Run these from the source directory after building the CLI, or use its absolute executable path.',
-    mcpSummary: 'Configure an AI assistant (MCP)',
   },
 };

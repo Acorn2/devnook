@@ -26,6 +26,7 @@ extern "C" {
 }
 #[link(name = "CoreServices", kind = "framework")]
 extern "C" {
+    fn LSCopyDefaultHandlerForURLScheme(scheme: Ref) -> Ref;
     fn LSCopyApplicationURLsForBundleIdentifier(identifier: Ref, error: Ref) -> Ref;
 }
 struct Owned(Ref);
@@ -53,6 +54,17 @@ unsafe fn read_string(value: Ref) -> Option<String> {
     }
     let end = bytes.iter().position(|b| *b == 0)?;
     String::from_utf8(bytes[..end].into()).ok()
+}
+pub(crate) fn default_http_browser_bundle_id() -> Option<String> {
+    let scheme = string("http");
+    if scheme.0.is_null() {
+        return None;
+    }
+    // SAFETY: LaunchServices returns an owned CFString or null.
+    unsafe {
+        let handler = Owned(LSCopyDefaultHandlerForURLScheme(scheme.0));
+        read_string(handler.0).filter(|id| !id.is_empty())
+    }
 }
 pub fn metadata(bytes: &[u8]) -> Result<super::BundleMetadata, String> {
     // SAFETY: CFData copies bounded bytes. Dictionary values stay borrowed only

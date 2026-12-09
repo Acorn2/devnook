@@ -199,6 +199,35 @@ impl CoreClient {
     pub fn edit_project(&self, edit: ProjectEdit) -> Result<Vec<Project>, String> {
         self.invoke("edit_project", json!({"edit":edit}))
     }
+    pub(crate) fn require_local_project_pages(&self) -> Result<(), String> {
+        if ["GUI", "CLI"].contains(&self.context.origin.as_str()) {
+            Ok(())
+        } else {
+            Err("项目登记与快捷页面操作仅供本地桌面应用和 CLI 使用".into())
+        }
+    }
+    fn invoke_project_write(&self, method: &str, params: Value) -> Result<Project, String> {
+        self.require_local_project_pages()?;
+        self.invoke(method, params).map_err(|error| {
+            if error == "未知 Core 操作" {
+                "当前运行中的旧版后台 Core 暂不支持此功能，请先正常停止托管服务并退出旧版 DevNook 后重试".into()
+            } else {
+                error
+            }
+        })
+    }
+    pub fn register_project(&self, input: ProjectRegisterInput) -> Result<Project, String> {
+        self.invoke_project_write("register_project", json!({"input":input}))
+    }
+    pub fn save_project_page(&self, input: ProjectPageInput) -> Result<Project, String> {
+        self.invoke_project_write("save_project_page", json!({"input":input}))
+    }
+    pub fn remove_project_page(&self, project_id: &str, page_id: &str) -> Result<Project, String> {
+        self.invoke_project_write(
+            "remove_project_page",
+            json!({"project_id":project_id,"page_id":page_id}),
+        )
+    }
     pub fn remove_project(&self, id: &str) -> Result<(), String> {
         self.invoke("remove_project", json!({"id":id}))
     }
@@ -494,6 +523,12 @@ fn dispatch_authorized(
         )),
         "save_settings" => value(core.save_settings(param(&request, "settings")?)),
         "edit_project" => value(core.edit_project(param(&request, "edit")?)),
+        "register_project" => value(core.register_project(param(request, "input")?)),
+        "save_project_page" => value(core.save_project_page(param(request, "input")?)),
+        "remove_project_page" => value(core.remove_project_page(
+            &param::<String>(request, "project_id")?,
+            &param::<String>(request, "page_id")?,
+        )),
         "remove_project" => value(core.remove_project(&param::<String>(&request, "id")?)),
         "scan_start" => value(core.scan_start(param(&request, "root")?, param(&request, "depth")?)),
         "scan_status" => value(core.scan_status(&param::<String>(&request, "id")?)),
@@ -714,4 +749,104 @@ pub fn serve(directory: &Path, launcher: RunnerLauncher) -> Result<(), String> {
     fs::remove_file(&socket).map_err(|e| e.to_string())?;
     drop(lock);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::access::{GrantInput, RequestContext};
+
+    #[test]
+    fn project_page_dispatch_keeps_the_v10_local_and_mcp_permissions() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("index.html"), "<h1>Fixture</h1>").unwrap();
+        let core = Arc::new(Core::new(&temp.path().join("registry.db")).unwrap());
+        let shutdown = AtomicBool::new(false);
+        let request = |method: &str, params, context| {
+            dispatch(
+                &core,
+                Request {
+                    version: 10,
+                    method: method.into(),
+                    params,
+                    context,
+                },
+                &shutdown,
+            )
+        };
+        let local = RequestContext::default();
+        assert_eq!(
+            request("ping", json!({}), local.clone()).unwrap()["protocol"],
+            10
+        );
+        let registration = json!({"input":{"path":temp.path(),"name":"Reports"}});
+        let project = request("register_project", registration.clone(), local.clone()).unwrap();
+        let project_id = project["id"].as_str().unwrap();
+        let page_input = json!({
+            "input":{"project_id":project_id,"name":"Report","kind":"LOCAL_HTML","relative_path":"index.html"}
+        });
+        let saved = request("save_project_page", page_input.clone(), local.clone()).unwrap();
+        let page_id = saved["pages"][0]["id"].as_str().unwrap();
+        let page_key = json!({"project_id":project_id,"page_id":page_id});
+        let grant = core
+            .create_agent_grant(GrantInput {
+                name: "Fixture grant".into(),
+                project_ids: vec![project_id.into()],
+                ..Default::default()
+            })
+            .unwrap();
+
+        for context in [
+            RequestContext {
+                origin: "MCP".into(),
+                read_only: true,
+                credential: String::new(),
+            },
+            RequestContext {
+                origin: "MCP".into(),
+                read_only: false,
+                credential: grant.token.clone(),
+            },
+        ] {
+            for (method, params) in [
+                ("register_project", registration.clone()),
+                ("save_project_page", page_input.clone()),
+                ("remove_project_page", page_key.clone()),
+                ("open_project_page", page_key.clone()),
+            ] {
+                assert_eq!(
+                    request(method, params, context.clone()).unwrap_err(),
+                    "MCP 无权调用此操作"
+                );
+            }
+            let listed = request("list_projects", json!({}), context).unwrap();
+            assert_eq!(listed[0]["pages"], saved["pages"]);
+        }
+
+        assert_eq!(
+            request("open_project_page", page_key.clone(), local.clone()).unwrap_err(),
+            "未知 Core 操作"
+        );
+        let updated = request("remove_project_page", page_key, local).unwrap();
+        assert_eq!(updated["pages"], json!([]));
+        let audit = core.access_audits().unwrap();
+        for action in [
+            "register_project",
+            "save_project_page",
+            "remove_project_page",
+        ] {
+            assert!(audit.iter().any(|entry| entry.action == action
+                && entry.origin == "GUI"
+                && entry.result == "OK"));
+            assert_eq!(
+                audit
+                    .iter()
+                    .filter(|entry| entry.action == action
+                        && entry.origin == "MCP"
+                        && entry.result == "DENIED_OR_FAILED")
+                    .count(),
+                2
+            );
+        }
+    }
 }

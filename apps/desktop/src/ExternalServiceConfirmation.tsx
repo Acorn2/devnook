@@ -83,9 +83,7 @@ export default function ExternalServiceConfirmation({
         </p>
         {handoff && (
           <p className="field-hint">
-            {t(
-              '若旧实例由 Codex 或 IDE 维护，请先告知原会话改用 DevNook CLI / MCP，避免重复拉起。切换后仍可由已接入的 AI 助手管理。',
-            )}
+            {t('若旧实例由 Codex 或 IDE 维护，切换后请告知原会话不要重复启动该服务。')}
           </p>
         )}
         {busy ? (

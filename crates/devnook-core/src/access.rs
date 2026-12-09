@@ -214,6 +214,12 @@ impl Core {
                 Err("请求来源无效".into())
             };
         }
+        if matches!(
+            method,
+            "register_project" | "save_project_page" | "remove_project_page" | "open_project_page"
+        ) {
+            return Err("MCP 无权调用此操作".into());
+        }
         if [
             "ping",
             "list_projects",

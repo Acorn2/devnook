@@ -327,11 +327,13 @@ pub(crate) fn configuration(
             command: String::new(),
             source: "无法从当前工作目录唯一识别启动方式，请填写可重复执行的命令".into(),
             independent_entrypoint: false,
+            workspace_launch: None,
         },
     };
     if let Some((spec, name, source)) =
         crate::service_drafts::external_node_command(&process, project_root)
     {
+        draft.workspace_launch = None;
         draft.definition.name = name;
         draft.definition.runtime_type = "NODE".into();
         draft.definition.executable = spec.executable.clone();

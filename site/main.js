@@ -88,22 +88,3 @@ if (featureLinks.size) {
   window.addEventListener('resize', queueActiveFeature);
   syncActiveFeature();
 }
-
-const copyButton = document.querySelector('#copy-config');
-copyButton.addEventListener('click', async () => {
-  const code = document.querySelector('#mcp-config');
-  const status = document.querySelector('#copy-status');
-  try {
-    await navigator.clipboard.writeText(code.textContent);
-    copyButton.textContent = copyButton.dataset.copied;
-    status.textContent = copyButton.dataset.copied;
-  } catch {
-    const selection = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(code);
-    selection.removeAllRanges();
-    selection.addRange(range);
-    copyButton.textContent = copyButton.dataset.error;
-    status.textContent = copyButton.dataset.error;
-  }
-});

@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "devnook-cli"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "clap",
  "devnook-core",
@@ -666,10 +666,12 @@ dependencies = [
 
 [[package]]
 name = "devnook-core"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "glob",
  "libc",
+ "objc2",
+ "objc2-app-kit",
  "quick-xml",
  "rusqlite",
  "security-framework",
@@ -684,8 +686,9 @@ dependencies = [
 
 [[package]]
 name = "devnook-desktop"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
+ "devnook-cli",
  "devnook-core",
  "objc2-foundation",
  "serde",
@@ -2133,6 +2136,7 @@ checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
 dependencies = [
  "bitflags 2.13.2",
  "block2",
+ "libc",
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",

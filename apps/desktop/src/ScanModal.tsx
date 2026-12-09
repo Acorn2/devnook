@@ -10,10 +10,12 @@ import {
   LoaderCircle,
   Search,
   ShieldCheck,
+  Sparkles,
   SquareTerminal,
   X,
 } from 'lucide-react';
 import { call } from './api';
+import { AgentSkillSetup } from './AgentsPage';
 import { Modal, ProjectGlyph, Tags } from './components';
 import Select from './Select';
 import {
@@ -21,6 +23,7 @@ import {
   type Candidate,
   type ComponentCandidate,
   type Project,
+  type ProjectRegisterInput,
   type ScanProgress,
   type Settings,
 } from './types';
@@ -86,13 +89,18 @@ export default function ScanModal({
   settings,
   close,
   imported,
+  registered,
+  notify,
   report,
 }: {
   settings: Settings;
   close: () => void;
   imported: (projects: Project[]) => void;
+  registered: (project: Project) => void;
+  notify: (text: string) => void;
   report: (error: unknown) => void;
 }) {
+  const [mode, setMode] = useState<'scan' | 'ai'>('scan');
   const [recentScanRoots, setRecentScanRoots] = useState(readRecentScanRoots);
   const [root, setRoot] = useState(recentScanRoots[0] ?? '');
   const [storageError, setStorageError] = useState(false);
@@ -295,408 +303,465 @@ export default function ScanModal({
       className="scan-dialog"
       close={close}
     >
-      <div className="modal-body scan-config">
-        <label htmlFor="scan-root">{isLastScanRoot ? t('上次扫描目录') : t('扫描目录')}</label>
-        <div className="directory-input">
-          <Folder size={17} />
-          <input
-            id="scan-root"
-            placeholder="/Users/you/Projects"
-            value={root}
-            onChange={(event) => changeRoot(event.target.value)}
-            disabled={scanning || busy}
-          />
-          {recentScanRoots.length > 0 && (
-            <Select
-              aria-label={t('最近扫描')}
-              displayLabel={t('最近扫描')}
-              value={root}
-              options={recentScanRoots.map((path) => ({ value: path, label: path }))}
-              disabled={scanning || busy}
-              onValueChange={changeRoot}
-            />
-          )}
-          <button
-            className="button secondary small"
-            disabled={scanning || busy}
-            onClick={async () => {
-              try {
-                const value = await open({
-                  directory: true,
-                  multiple: false,
-                  title: t('选择项目扫描目录'),
-                });
-                if (typeof value === 'string') changeRoot(value);
-              } catch (error) {
-                setLocalError(message(error));
-              }
-            }}
-          >
-            {t('选择目录')}
+      <div className="scan-mode-bar">
+        <nav className="service-section-switch" aria-label={t('项目登记方式')}>
+          <button type="button" aria-pressed={mode === 'scan'} onClick={() => setMode('scan')}>
+            <FolderSearch size={15} />
+            {t('本地目录扫描')}
           </button>
-        </div>
-        {storageError && (
-          <p className="field-hint" role="status">
-            {t('本次扫描结果可用，但无法记住扫描目录。')}
-          </p>
-        )}
-        <div className="scan-mode">
-          <span>
-            {limited
-              ? t('深度补扫 · 最多 {{0}} 层', [depth])
-              : t('按项目特征与模块声明发现本机服务')}
-          </span>
-          <span>
-            <ShieldCheck size={14} />
-            {t('只读扫描，不执行命令')}
-          </span>
-        </div>
-        <details className="scan-advanced">
-          <summary>{t('高级设置')}</summary>
-          <div className="scan-options">
-            <label>
-              <input
-                type="checkbox"
-                checked={limited}
-                onChange={(event) => setLimited(event.target.checked)}
-                disabled={scanning || busy}
-              />
-              {t('深度补扫非标准目录')}
-            </label>
-            {limited && (
-              <Select
-                aria-label={t('扫描深度')}
-                value={String(depth)}
-                onValueChange={(value) => setDepth(Number(value))}
-                disabled={scanning || busy}
-                options={Array.from({ length: 12 }, (_, index) => ({
-                  value: String(index + 1),
-                  label: t('{{0}} 层', [index + 1]),
-                }))}
-              />
-            )}
-          </div>
-          <p className="field-hint">
-            {t(
-              '默认识别本机服务、开发服务器及相关组件，过滤纯原生客户端。非标准目录可补扫；补扫仍过滤客户端，并跳过依赖、构建和缓存，不跟随符号链接。',
-            )}
-          </p>
-        </details>
-        {localError && (
-          <div className="error-banner" role="alert">
-            {t(localError)}
-          </div>
-        )}
+          <button type="button" aria-pressed={mode === 'ai'} onClick={() => setMode('ai')}>
+            <Sparkles size={15} />
+            {t('AI 助手一键登记')}
+          </button>
+        </nav>
       </div>
-      {!progress ? (
-        <div className="scan-idle">
-          <FolderSearch size={35} strokeWidth={1.3} />
-          <p>
-            {t(
-              '支持 JS/TS、Java/Kotlin、Python、Rust、Go、.NET、PHP、Ruby、Dart/Flutter、Swift 和 C/C++',
-            )}
-          </p>
-          <span>{t('仅收录本机服务与相关组件；纯移动端、桌面 GUI 和游戏工程不单独收录。')}</span>
-        </div>
-      ) : (
-        <div className="scan-results">
-          <div className="scan-result-head">
-            <span>
-              {scanning ? (
-                <>
-                  <LoaderCircle className="spin" size={15} />
-                  {t('正在识别项目边界')}
-                </>
-              ) : completed ? (
-                <>
-                  <CheckCheck size={16} />
-                  {progress.incomplete ? t('已发现部分结果') : t('扫描完成')} · {candidates.length}{' '}
-                  {t('个项目 ·')}
-                  {serviceCount} {t('个服务候选')}
-                </>
-              ) : (
-                t('扫描已取消')
-              )}
-            </span>
-            <span>
-              {t('已检查')}
-              {progress.visited} {t('个目录 · 枚举')}
-              {progress.entries} {t('个条目')}
-            </span>
+      {mode === 'ai' ? (
+        <>
+          <div className="modal-body scan-ai-body">
+            <AgentSkillSetup notify={notify} report={report} />
           </div>
-          {scanning && (
-            <>
-              <div className="scan-progress">
-                <span />
-              </div>
-              <div className="current-path">{shortPath(progress.current_path)}</div>
-            </>
-          )}
-          <div className="scan-search">
-            {completed && (
-              <div className="scan-status-filter" role="group" aria-label={t('按导入状态筛选')}>
-                {importStatusFilters.map(({ value, label }) => (
-                  <button
-                    key={value}
-                    type="button"
-                    aria-pressed={statusFilter === value}
-                    onClick={() => setStatusFilter(value)}
-                  >
-                    {t(label)} <span>{counts[value]}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="search-field">
-              <Search size={16} />
-              <input
-                aria-label={t('搜索扫描结果')}
-                placeholder={t('搜索项目、路径、技术栈或内部服务…')}
-                value={query}
-                onChange={(event) => search(event.target.value)}
-                disabled={!completed}
-              />
-              {query && (
-                <button
-                  className="icon-button"
-                  aria-label={t('清空扫描搜索')}
-                  onClick={() => search('')}
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-            {completed && terms.length > 0 && (
-              <span role="status">{t('匹配 {{0}} 项', [visible.length])}</span>
-            )}
-            {completed && (
-              <button
-                className="text-button"
-                disabled={!selected.size || busy}
-                onClick={() => setSelected(new Set())}
-              >
-                {t('清空选择')}
-              </button>
-            )}
-          </div>
-          {eligible.length > 0 && (
-            <label className="select-all">
-              <input
-                ref={allRef}
-                type="checkbox"
-                disabled={busy}
-                checked={selectedVisible === eligible.length}
-                onChange={(event) => {
-                  const checked = event.target.checked;
-                  setSelected((previous) => {
-                    const next = new Set(previous);
-                    for (const candidate of eligible) {
-                      if (checked) next.add(candidate.id);
-                      else next.delete(candidate.id);
-                    }
-                    return next;
-                  });
-                }}
-              />
-              {t('选择当前结果中的未导入项目')}
-            </label>
-          )}
-          <div
-            ref={listRef}
-            className="candidate-list"
-            role="region"
-            aria-label={t('扫描项目结果')}
-            tabIndex={0}
-          >
-            {visible.map((candidate) => {
-              const items = components(candidate);
-              const shown = terms.length ? items.filter((item) => matches(item, terms)) : items;
-              const services = items.filter((item) => item.runnable).length;
-              return (
-                <article
-                  className={`candidate-group ${selected.has(candidate.id) ? 'checked' : ''}`}
-                  key={candidate.id}
-                >
-                  <div className="candidate">
-                    <input
-                      id={`candidate-${candidate.id}`}
-                      type="checkbox"
-                      aria-label={t('选择项目 {{0}}', [candidate.name])}
-                      disabled={!completed || busy}
-                      checked={selected.has(candidate.id)}
-                      onChange={() => toggle(candidate.id)}
-                    />
-                    <ProjectGlyph type={candidate.project_type} small />
-                    <div>
-                      <strong>
-                        <label htmlFor={`candidate-${candidate.id}`}>{candidate.name}</label>
-                        <span
-                          className={
-                            candidate.imported ? 'candidate-state' : 'candidate-state unimported'
-                          }
-                        >
-                          {t(candidate.imported ? '已导入' : '未导入')}
-                        </span>
-                        {candidate.parent_path && (
-                          <span className="candidate-state">{t('独立嵌套项目')}</span>
-                        )}
-                        {candidate.needs_review && (
-                          <span className="candidate-state warning">{t('需要确认')}</span>
-                        )}
-                      </strong>
-                      <span className="candidate-path" title={candidate.canonical_path}>
-                        {shortPath(candidate.canonical_path)}
-                      </span>
-                      <span className="candidate-evidence">
-                        {t(boundaryNames[candidate.boundary]) || t('项目')} · {services}{' '}
-                        {t('个服务候选')}
-                        {items.length > services
-                          ? t(' · {{0}} 个共享组件', [items.length - services])
-                          : ''}
-                      </span>
-                      <Tags project={candidate} />
-                    </div>
-                    {items.length > 0 && (
-                      <button
-                        className="icon-button component-toggle"
-                        aria-label={t('{{0}} {{1}} 的组件', [
-                          expanded.has(candidate.id) ? t('收起') : t('展开'),
-                          candidate.name,
-                        ])}
-                        aria-expanded={expanded.has(candidate.id)}
-                        onClick={() =>
-                          setExpanded((previous) => {
-                            const next = new Set(previous);
-                            if (next.has(candidate.id)) next.delete(candidate.id);
-                            else next.add(candidate.id);
-                            return next;
-                          })
-                        }
-                      >
-                        <ChevronDown size={17} />
-                      </button>
-                    )}
-                  </div>
-                  {expanded.has(candidate.id) && (
-                    <ul className="candidate-components">
-                      {shown.map((item) => (
-                        <li key={item.canonical_path}>
-                          {item.runnable ? <SquareTerminal size={16} /> : <Folder size={16} />}
-                          <div>
-                            <strong>
-                              {item.name}
-                              <span className="candidate-state">
-                                {item.runnable ? t('服务候选') : t('共享组件')}
-                              </span>
-                              {item.needs_review && (
-                                <span className="candidate-state warning">{t('需核对')}</span>
-                              )}
-                              {item.imported &&
-                                item.canonical_path !== candidate.canonical_path && (
-                                  <span className="candidate-state warning">
-                                    {t('已有独立档案')}
-                                  </span>
-                                )}
-                            </strong>
-                            <code title={item.canonical_path}>
-                              {shortPath(item.canonical_path)}
-                            </code>
-                            <span>
-                              {item.evidence.join(' · ')}
-                              {item.frameworks.length ? ` · ${item.frameworks.join(' / ')}` : ''}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
-                      {!shown.length && (
-                        <li className="field-hint">
-                          {t('当前关键词匹配项目信息，未匹配内部组件。')}
-                        </li>
-                      )}
-                    </ul>
-                  )}
-                </article>
-              );
-            })}
-            {completed && !visible.length && <p className="no-results">{emptyResultsMessage()}</p>}
-            {scanning && (
-              <p className="no-results">{t('正在收集清单与仓库信息，完成后可搜索并预览分组。')}</p>
-            )}
-          </div>
-          {progress.warnings.length > 0 && (
-            <details className="scan-warnings" key={progress.id}>
-              <summary>{t('扫描提示（{{0}}）', [progress.warnings.length])}</summary>
-              <div className="scan-warning-list">
-                {progress.warnings.map((warning) => (
-                  <p className="scan-warning" key={warning}>
-                    {t(warning)}
-                  </p>
-                ))}
-              </div>
-            </details>
-          )}
-        </div>
-      )}
-      <div className="modal-actions">
-        <span className="modal-hint" role="status">
-          {completed
-            ? selectionSummary || t('尚未选择项目')
-            : t('服务候选仅作配置线索，不自动创建或启动')}
-          {hiddenSelected > 0 && t('（{{0}} 个未显示）', [hiddenSelected])}
-        </span>
-        <button className="button secondary" disabled={busy} onClick={close}>
-          {t('取消')}
-        </button>
-        {scanning ? (
-          <button
-            className="button secondary"
-            onClick={async () => {
-              try {
-                await call('scan_cancel', { id: progress.id });
-              } catch (error) {
-                report(error);
-              }
-            }}
-          >
-            {t('停止扫描')}
-          </button>
-        ) : (
-          <>
-            <button
-              className={`button ${completed ? 'secondary' : 'primary'}`}
-              disabled={!root.trim() || busy}
-              onClick={() => void start()}
-            >
-              {busy && <LoaderCircle size={15} className="spin" />}
-              {progress || isRecentScanRoot ? t('重新扫描') : t('开始扫描')}
-              <ArrowRight size={15} />
+          <div className="modal-actions">
+            <span className="flex-spacer" />
+            <button type="button" className="button secondary" onClick={close}>
+              {t('关闭')}
             </button>
-            {completed && (
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="modal-body scan-config">
+            <label htmlFor="scan-root">{isLastScanRoot ? t('上次扫描目录') : t('扫描目录')}</label>
+            <div className="directory-input">
+              <Folder size={17} />
+              <input
+                id="scan-root"
+                placeholder="/Users/you/Projects"
+                value={root}
+                onChange={(event) => changeRoot(event.target.value)}
+                disabled={scanning || busy}
+              />
+              {recentScanRoots.length > 0 && (
+                <Select
+                  aria-label={t('最近扫描')}
+                  displayLabel={t('最近扫描')}
+                  value={root}
+                  options={recentScanRoots.map((path) => ({ value: path, label: path }))}
+                  disabled={scanning || busy}
+                  onValueChange={changeRoot}
+                />
+              )}
               <button
-                className="button primary"
-                disabled={!selected.size || busy}
+                className="button secondary small"
+                disabled={scanning || busy}
                 onClick={async () => {
-                  setBusy(true);
                   try {
-                    imported(
-                      await call<Project[]>('import_projects', {
-                        scanId: progress.id,
-                        ids: [...selected],
-                      }),
-                    );
+                    const value = await open({
+                      directory: true,
+                      multiple: false,
+                      title: t('选择项目扫描目录'),
+                    });
+                    if (typeof value === 'string') changeRoot(value);
                   } catch (error) {
                     setLocalError(message(error));
-                  } finally {
-                    setBusy(false);
                   }
                 }}
               >
-                {submitLabel}
+                {t('选择目录')}
               </button>
+            </div>
+            {storageError && (
+              <p className="field-hint" role="status">
+                {t('本次扫描结果可用，但无法记住扫描目录。')}
+              </p>
             )}
-          </>
-        )}
-      </div>
+            <div className="scan-mode">
+              <span>
+                {limited
+                  ? t('深度补扫 · 最多 {{0}} 层', [depth])
+                  : t('按项目特征与模块声明发现本机服务')}
+              </span>
+              <span>
+                <ShieldCheck size={14} />
+                {t('只读扫描，不执行命令')}
+              </span>
+            </div>
+            <details className="scan-advanced">
+              <summary>{t('高级设置')}</summary>
+              <div className="scan-options">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={limited}
+                    onChange={(event) => setLimited(event.target.checked)}
+                    disabled={scanning || busy}
+                  />
+                  {t('深度补扫非标准目录')}
+                </label>
+                {limited && (
+                  <Select
+                    aria-label={t('扫描深度')}
+                    value={String(depth)}
+                    onValueChange={(value) => setDepth(Number(value))}
+                    disabled={scanning || busy}
+                    options={Array.from({ length: 12 }, (_, index) => ({
+                      value: String(index + 1),
+                      label: t('{{0}} 层', [index + 1]),
+                    }))}
+                  />
+                )}
+              </div>
+              <p className="field-hint">
+                {t(
+                  '默认识别本机服务、开发服务器及相关组件，过滤纯原生客户端。非标准目录可补扫；补扫仍过滤客户端，并跳过依赖、构建和缓存，不跟随符号链接。',
+                )}
+              </p>
+            </details>
+            {localError && (
+              <div className="error-banner" role="alert">
+                {t(localError)}
+              </div>
+            )}
+          </div>
+          {!progress ? (
+            <div className="scan-idle">
+              <FolderSearch size={35} strokeWidth={1.3} />
+              <p>
+                {t(
+                  '支持 JS/TS、Java/Kotlin、Python、Rust、Go、.NET、PHP、Ruby、Dart/Flutter、Swift 和 C/C++',
+                )}
+              </p>
+              <span>
+                {t('仅收录本机服务与相关组件；纯移动端、桌面 GUI 和游戏工程不单独收录。')}
+              </span>
+            </div>
+          ) : (
+            <div className="scan-results">
+              <div className="scan-result-head">
+                <span>
+                  {scanning ? (
+                    <>
+                      <LoaderCircle className="spin" size={15} />
+                      {t('正在识别项目边界')}
+                    </>
+                  ) : completed ? (
+                    <>
+                      <CheckCheck size={16} />
+                      {progress.incomplete ? t('已发现部分结果') : t('扫描完成')} ·{' '}
+                      {candidates.length} {t('个项目 ·')}
+                      {serviceCount} {t('个服务候选')}
+                    </>
+                  ) : (
+                    t('扫描已取消')
+                  )}
+                </span>
+                <span>
+                  {t('已检查')}
+                  {progress.visited} {t('个目录 · 枚举')}
+                  {progress.entries} {t('个条目')}
+                </span>
+              </div>
+              {scanning && (
+                <>
+                  <div className="scan-progress">
+                    <span />
+                  </div>
+                  <div className="current-path">{shortPath(progress.current_path)}</div>
+                </>
+              )}
+              <div className="scan-search">
+                {completed && (
+                  <div className="scan-status-filter" role="group" aria-label={t('按导入状态筛选')}>
+                    {importStatusFilters.map(({ value, label }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={statusFilter === value}
+                        onClick={() => setStatusFilter(value)}
+                      >
+                        {t(label)} <span>{counts[value]}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <div className="search-field">
+                  <Search size={16} />
+                  <input
+                    aria-label={t('搜索扫描结果')}
+                    placeholder={t('搜索项目、路径、技术栈或内部服务…')}
+                    value={query}
+                    onChange={(event) => search(event.target.value)}
+                    disabled={!completed}
+                  />
+                  {query && (
+                    <button
+                      className="icon-button"
+                      aria-label={t('清空扫描搜索')}
+                      onClick={() => search('')}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+                {completed && terms.length > 0 && (
+                  <span role="status">{t('匹配 {{0}} 项', [visible.length])}</span>
+                )}
+                {completed && (
+                  <button
+                    className="text-button"
+                    disabled={!selected.size || busy}
+                    onClick={() => setSelected(new Set())}
+                  >
+                    {t('清空选择')}
+                  </button>
+                )}
+              </div>
+              {eligible.length > 0 && (
+                <label className="select-all">
+                  <input
+                    ref={allRef}
+                    type="checkbox"
+                    disabled={busy}
+                    checked={selectedVisible === eligible.length}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      setSelected((previous) => {
+                        const next = new Set(previous);
+                        for (const candidate of eligible) {
+                          if (checked) next.add(candidate.id);
+                          else next.delete(candidate.id);
+                        }
+                        return next;
+                      });
+                    }}
+                  />
+                  {t('选择当前结果中的未导入项目')}
+                </label>
+              )}
+              <div
+                ref={listRef}
+                className="candidate-list"
+                role="region"
+                aria-label={t('扫描项目结果')}
+                tabIndex={0}
+              >
+                {visible.map((candidate) => {
+                  const items = components(candidate);
+                  const shown = terms.length ? items.filter((item) => matches(item, terms)) : items;
+                  const services = items.filter((item) => item.runnable).length;
+                  return (
+                    <article
+                      className={`candidate-group ${selected.has(candidate.id) ? 'checked' : ''}`}
+                      key={candidate.id}
+                    >
+                      <div className="candidate">
+                        <input
+                          id={`candidate-${candidate.id}`}
+                          type="checkbox"
+                          aria-label={t('选择项目 {{0}}', [candidate.name])}
+                          disabled={!completed || busy}
+                          checked={selected.has(candidate.id)}
+                          onChange={() => toggle(candidate.id)}
+                        />
+                        <ProjectGlyph type={candidate.project_type} small />
+                        <div>
+                          <strong>
+                            <label htmlFor={`candidate-${candidate.id}`}>{candidate.name}</label>
+                            <span
+                              className={
+                                candidate.imported
+                                  ? 'candidate-state'
+                                  : 'candidate-state unimported'
+                              }
+                            >
+                              {t(candidate.imported ? '已导入' : '未导入')}
+                            </span>
+                            {candidate.parent_path && (
+                              <span className="candidate-state">{t('独立嵌套项目')}</span>
+                            )}
+                            {candidate.needs_review && (
+                              <span className="candidate-state warning">{t('需要确认')}</span>
+                            )}
+                          </strong>
+                          <span className="candidate-path" title={candidate.canonical_path}>
+                            {shortPath(candidate.canonical_path)}
+                          </span>
+                          <span className="candidate-evidence">
+                            {t(boundaryNames[candidate.boundary]) || t('项目')} · {services}{' '}
+                            {t('个服务候选')}
+                            {items.length > services
+                              ? t(' · {{0}} 个共享组件', [items.length - services])
+                              : ''}
+                          </span>
+                          <Tags project={candidate} />
+                        </div>
+                        {items.length > 0 && (
+                          <button
+                            className="icon-button component-toggle"
+                            aria-label={t('{{0}} {{1}} 的组件', [
+                              expanded.has(candidate.id) ? t('收起') : t('展开'),
+                              candidate.name,
+                            ])}
+                            aria-expanded={expanded.has(candidate.id)}
+                            onClick={() =>
+                              setExpanded((previous) => {
+                                const next = new Set(previous);
+                                if (next.has(candidate.id)) next.delete(candidate.id);
+                                else next.add(candidate.id);
+                                return next;
+                              })
+                            }
+                          >
+                            <ChevronDown size={17} />
+                          </button>
+                        )}
+                      </div>
+                      {expanded.has(candidate.id) && (
+                        <ul className="candidate-components">
+                          {shown.map((item) => (
+                            <li key={item.canonical_path}>
+                              {item.runnable ? <SquareTerminal size={16} /> : <Folder size={16} />}
+                              <div>
+                                <strong>
+                                  {item.name}
+                                  <span className="candidate-state">
+                                    {item.runnable ? t('服务候选') : t('共享组件')}
+                                  </span>
+                                  {item.needs_review && (
+                                    <span className="candidate-state warning">{t('需核对')}</span>
+                                  )}
+                                  {item.imported &&
+                                    item.canonical_path !== candidate.canonical_path && (
+                                      <span className="candidate-state warning">
+                                        {t('已有独立档案')}
+                                      </span>
+                                    )}
+                                </strong>
+                                <code title={item.canonical_path}>
+                                  {shortPath(item.canonical_path)}
+                                </code>
+                                <span>
+                                  {item.evidence.join(' · ')}
+                                  {item.frameworks.length
+                                    ? ` · ${item.frameworks.join(' / ')}`
+                                    : ''}
+                                </span>
+                              </div>
+                            </li>
+                          ))}
+                          {!shown.length && (
+                            <li className="field-hint">
+                              {t('当前关键词匹配项目信息，未匹配内部组件。')}
+                            </li>
+                          )}
+                        </ul>
+                      )}
+                    </article>
+                  );
+                })}
+                {completed && !visible.length && (
+                  <p className="no-results">{emptyResultsMessage()}</p>
+                )}
+                {scanning && (
+                  <p className="no-results">
+                    {t('正在收集清单与仓库信息，完成后可搜索并预览分组。')}
+                  </p>
+                )}
+              </div>
+              {progress.warnings.length > 0 && (
+                <details className="scan-warnings" key={progress.id}>
+                  <summary>{t('扫描提示（{{0}}）', [progress.warnings.length])}</summary>
+                  <div className="scan-warning-list">
+                    {progress.warnings.map((warning) => (
+                      <p className="scan-warning" key={warning}>
+                        {t(warning)}
+                      </p>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
+          <div className="modal-actions">
+            <span className="modal-hint" role="status">
+              {completed
+                ? selectionSummary || t('尚未选择项目')
+                : t('服务候选仅作配置线索，不自动创建或启动')}
+              {hiddenSelected > 0 && t('（{{0}} 个未显示）', [hiddenSelected])}
+            </span>
+            <button className="button secondary" disabled={busy} onClick={close}>
+              {t('取消')}
+            </button>
+            {scanning ? (
+              <button
+                className="button secondary"
+                onClick={async () => {
+                  try {
+                    await call('scan_cancel', { id: progress.id });
+                  } catch (error) {
+                    report(error);
+                  }
+                }}
+              >
+                {t('停止扫描')}
+              </button>
+            ) : (
+              <>
+                <button
+                  className="button secondary"
+                  disabled={!root.startsWith('/') || busy}
+                  title={t('将上方目录直接登记为项目，适用于没有项目清单的目录。')}
+                  onClick={async () => {
+                    setBusy(true);
+                    setLocalError('');
+                    try {
+                      const input: ProjectRegisterInput = { path: root };
+                      registered(await call<Project>('register_project', { input }));
+                    } catch (error) {
+                      setLocalError(message(error));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {t('登记当前目录')}
+                </button>
+                <button
+                  className={`button ${completed ? 'secondary' : 'primary'}`}
+                  disabled={!root.trim() || busy}
+                  onClick={() => void start()}
+                >
+                  {busy && <LoaderCircle size={15} className="spin" />}
+                  {progress || isRecentScanRoot ? t('重新扫描') : t('开始扫描')}
+                  <ArrowRight size={15} />
+                </button>
+                {completed && (
+                  <button
+                    className="button primary"
+                    disabled={!selected.size || busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        imported(
+                          await call<Project[]>('import_projects', {
+                            scanId: progress.id,
+                            ids: [...selected],
+                          }),
+                        );
+                      } catch (error) {
+                        setLocalError(message(error));
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    {submitLabel}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </>
+      )}
     </Modal>
   );
 }

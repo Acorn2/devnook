@@ -33,6 +33,30 @@ export interface Project extends Candidate {
   category: string;
   created_at: number;
   updated_at: number;
+  pages?: ProjectPage[];
+}
+
+export type ProjectPageKind = 'LOCAL_HTML' | 'SERVICE_PATH';
+export interface ProjectPage {
+  id: string;
+  name: string;
+  kind: ProjectPageKind;
+  relative_path: string;
+  service_id?: string;
+  description: string;
+  created_at: number;
+  updated_at: number;
+}
+export type ProjectPageInput = Omit<ProjectPage, 'id' | 'created_at' | 'updated_at'> & {
+  id?: string;
+  project_id: string;
+};
+export interface ProjectRegisterInput {
+  path: string;
+  name?: string;
+  category?: string;
+  project_type?: string;
+  frameworks?: string[];
 }
 export interface Settings {
   scan_depth: number;
@@ -170,6 +194,7 @@ export const typeNames: Record<string, string> = {
   SWIFT: 'Swift / Xcode',
   CPP: 'C / C++',
   MIXED: '多语言',
+  STATIC: '静态页面',
 };
 export const ideNames: Record<string, string> = {
   IDEA: 'IntelliJ IDEA',
@@ -242,6 +267,7 @@ export interface ServiceDraft {
   command: string;
   source: string;
   independent_entrypoint?: boolean;
+  workspace_launch?: { working_directory: string; package_name: string; script: string };
 }
 export interface ServiceActionPreview {
   token: string;

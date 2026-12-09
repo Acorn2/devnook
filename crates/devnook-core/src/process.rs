@@ -522,6 +522,73 @@ pub fn parent_chain(mut pid: u32) -> Vec<ParentProcess> {
     result
 }
 
+#[cfg(target_os = "macos")]
+fn framework_python_cli(executable: &str, command: &str) -> bool {
+    // The python.org framework runs CLI commands through this app bundle too.
+    let Some(version) = executable
+        .strip_prefix("/Library/Frameworks/Python.framework/Versions/")
+        .and_then(|path| path.strip_suffix("/Resources/Python.app/Contents/MacOS/Python"))
+    else {
+        return false;
+    };
+    if !version.split_once('.').is_some_and(|(major, minor)| {
+        [major, minor]
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    }) {
+        return false;
+    }
+    let Ok(command) = crate::service_drafts::parse_command(command) else {
+        return false;
+    };
+    if command.executable != executable {
+        return false;
+    }
+    let mut args = command
+        .args
+        .iter()
+        .map(String::as_str)
+        .skip_while(|arg| matches!(*arg, "-u" | "-B" | "-O" | "-OO"));
+    match args.next() {
+        Some("-m") => args.next().is_some_and(|module| {
+            module.split('.').all(|part| {
+                let mut bytes = part.bytes();
+                bytes
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+                    && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+        }),
+        Some(script) => !script.starts_with('-') && script.ends_with(".py"),
+        None => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn framework_python_service(detail: &ProcessDetail, executable: &str) -> bool {
+    framework_python_cli(executable, &detail.command)
+        && detail.source == "OBSERVED"
+        && detail.bindings.iter().any(|binding| {
+            binding.pid == detail.pid
+                && binding.source == "OBSERVED"
+                && binding.project_id == detail.project_id
+                && binding.cwd == detail.cwd
+                && binding.command == detail.command
+        })
+        && executable_path(detail.pid).as_deref() == Some(executable)
+        && objc2::rc::autoreleasepool(|_| {
+            objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(
+                detail.pid as libc::pid_t,
+            )
+            .is_none()
+        })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn framework_python_service(_detail: &ProcessDetail, _executable: &str) -> bool {
+    false
+}
+
 pub fn stop_eligibility(detail: &ProcessDetail, protected: &HashSet<u32>) -> Result<(), String> {
     if detail.start_identity.is_none() {
         return Err("无法精确核验进程启动时间，禁止停止".into());
@@ -539,7 +606,7 @@ pub fn stop_eligibility(detail: &ProcessDetail, protected: &HashSet<u32>) -> Res
         || exe.starts_with("/usr/libexec/")
         || exe.starts_with("/usr/sbin/")
         || exe.starts_with("/sbin/")
-        || exe.contains("/Contents/MacOS/")
+        || (exe.contains("/Contents/MacOS/") && !framework_python_service(detail, exe))
         || [
             "zsh", "bash", "sh", "fish", "login", "sshd", "sudo", "launchd",
         ]
@@ -559,6 +626,29 @@ pub fn stop_eligibility(detail: &ProcessDetail, protected: &HashSet<u32>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn only_direct_framework_python_module_and_script_commands_qualify() {
+        let python = "/Library/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python";
+        for args in ["-B -m wechat_mp_kit web", "-u app.py"] {
+            assert!(framework_python_cli(python, &format!("{python} {args}")));
+        }
+        for args in ["", "-m", "-m -u", "-c server.py", "-m app..server"] {
+            assert!(!framework_python_cli(python, &format!("{python} {args}")));
+        }
+        for executable in [
+            "/Applications/Editor.app/Contents/MacOS/Editor",
+            "/Applications/Editor.app/Contents/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python",
+            "/Library/Frameworks/Python.framework/Versions/../Resources/Python.app/Contents/MacOS/Python",
+        ] {
+            assert!(!framework_python_cli(executable, &format!("{executable} -m http.server")));
+        }
+        assert!(!framework_python_cli(
+            python,
+            "another-command -m http.server"
+        ));
+    }
 
     #[test]
     #[cfg(target_os = "macos")]

@@ -16,6 +16,7 @@ import {
   RotateCw,
   Search,
   ShieldCheck,
+  Sparkles,
   Square,
   SquareTerminal,
   Star,
@@ -49,9 +50,10 @@ import {
   groupServiceDrafts,
   groupServicesByProject,
   pendingServiceDrafts,
+  serviceFailureRepairPrompt,
 } from './ServicePresentation';
 import Select from './Select';
-import ServiceAiGuide from './ServiceAiGuide';
+import { ProjectPagesMenu } from './ProjectPages';
 import { ExistingConfigurationChoice, HandoffChooser } from './ServiceHandoff';
 import {
   ExternalProcessDetail,
@@ -60,6 +62,7 @@ import {
   ProcessAssignment,
 } from './ServicePorts';
 import type {
+  LogPage,
   PortBinding,
   Project,
   ServiceDraft,
@@ -189,6 +192,7 @@ export default function ServicesPage({
   );
   const [runChoice, setRunChoice] = useState('latest');
   const [busy, setBusy] = useState(false);
+  const [copyingDiagnostic, setCopyingDiagnostic] = useState(false);
   const [favoriteBusy, setFavoriteBusy] = useState('');
   const favoriteSaving = useRef(false);
   const [fetchError, setFetchError] = useState('');
@@ -471,6 +475,37 @@ export default function ServicesPage({
       report(e);
     } finally {
       setBusy(false);
+    }
+  }
+  async function copyFailureForAi(target: ServiceView) {
+    setCopyingDiagnostic(true);
+    try {
+      if (!navigator.clipboard) throw new Error(t('无法访问剪贴板，请手动选择文字复制。'));
+      let logLines: string[] = [];
+      if (target.current_run?.log_path && !disabled) {
+        try {
+          const page = await call<LogPage>('service_logs', {
+            id: target.current_run.id,
+            query: '',
+            limit: 200,
+          });
+          logLines = page.lines;
+        } catch {
+          logLines = [];
+        }
+      }
+      const prompt = serviceFailureRepairPrompt({
+        definition: target.definition,
+        project: projects.find((p) => p.id === target.definition.project_id),
+        run: target.current_run,
+        logLines,
+      });
+      await navigator.clipboard.writeText(prompt);
+      notify(t('已复制排查指令，可粘贴给项目中的 AI 助手'));
+    } catch (error) {
+      report(error);
+    } finally {
+      setCopyingDiagnostic(false);
     }
   }
   async function stop(target: ServiceView) {
@@ -813,7 +848,17 @@ export default function ServicesPage({
         </div>
         {navigation}
         {project && (
-          <div className="project-service-actions">
+          <div
+            className={`project-service-actions ${project.pages?.length ? 'with-project-pages' : ''}`}
+          >
+            <ProjectPagesMenu
+              project={project}
+              services={services.map((view) => view.definition)}
+              disabled={disabled}
+              manage={() => editProject(project)}
+              report={report}
+              notify={notify}
+            />
             <button className="button secondary small" onClick={() => void launchProject(project)}>
               <Code2 size={15} />
               {t('打开 IDE')}
@@ -1322,7 +1367,7 @@ export default function ServicesPage({
                 {(view.current_run?.error || runFailed) && (
                   <div className="service-warning">
                     <CircleAlert size={16} aria-hidden="true" />
-                    <div>
+                    <div className="service-warning-body">
                       <div role="status">
                         {view.current_run?.error && <div>{t(view.current_run.error)}</div>}
                         {runFailed && (
@@ -1330,14 +1375,33 @@ export default function ServicesPage({
                         )}
                       </div>
                       {runFailed && (
-                        <button
-                          className="text-button"
-                          disabled={disabled || busy}
-                          onClick={() => setEditing(view.definition)}
-                        >
-                          <Pencil size={13} />
-                          {t('修改启动命令')}
-                        </button>
+                        <div className="service-warning-actions">
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={disabled || busy}
+                            onClick={() => setEditing(view.definition)}
+                          >
+                            <Pencil size={13} />
+                            {t('修改启动命令')}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button service-warning-ai-action"
+                            disabled={copyingDiagnostic}
+                            onClick={() => void copyFailureForAi(view)}
+                          >
+                            <Sparkles size={13} />
+                            {copyingDiagnostic ? t('正在提取日志…') : t('复制给 AI 排查命令')}
+                          </button>
+                          <button
+                            type="button"
+                            className="text-button service-warning-subtle-link"
+                            onClick={openIntegrations}
+                          >
+                            {t('未安装 Skill？')}
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1416,12 +1480,6 @@ export default function ServicesPage({
                     </div>
                   </dl>
                 </details>
-                <ServiceAiGuide
-                  serviceId={view.definition.id}
-                  openIntegrations={openIntegrations}
-                  notify={notify}
-                  report={report}
-                />
               </div>
               <RunLogPanel
                 key={selected}

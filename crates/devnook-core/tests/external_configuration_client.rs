@@ -390,3 +390,70 @@ fn mcp_cannot_use_the_local_compatibility_path() {
         },
     );
 }
+
+#[test]
+fn v10_daemon_without_project_writes_returns_a_readable_error_for_each_new_rpc() {
+    with_server(
+        vec![
+            ("register_project", unknown()),
+            ("save_project_page", unknown()),
+            ("remove_project_page", unknown()),
+        ],
+        Default::default(),
+        |client| {
+            let input = serde_json::from_value(json!({"path":"/test/project"})).unwrap();
+            let page = serde_json::from_value(json!({
+                "project_id":"app","name":"Page","kind":"LOCAL_HTML","relative_path":"index.html"
+            }))
+            .unwrap();
+            for error in [
+                client.register_project(input).unwrap_err(),
+                client.save_project_page(page).unwrap_err(),
+                client.remove_project_page("app", "page").unwrap_err(),
+            ] {
+                assert!(error.contains("旧版后台 Core 暂不支持"), "{error}");
+            }
+        },
+    );
+}
+
+#[test]
+fn managed_page_rechecks_the_pid_fingerprint_before_opening_the_subpath() {
+    let mut projects = projects();
+    projects[0]["pages"] = json!([{
+        "id":"docs","name":"Docs","kind":"SERVICE_PATH","relative_path":"/docs?a=b#c",
+        "service_id":"managed","created_at":0,"updated_at":0
+    }]);
+    let mut definition = draft()["definition"].clone();
+    definition["id"] = json!("managed");
+    let services = json!([{
+        "definition":definition,
+        "current_run":{
+            "id":"run","service_id":"managed","project_id":"app","revision":"",
+            "launch_source":"CLI","state":"READY","pid":42,"started_at":0,"log_path":"",
+            "stop_requested":false,"log_truncated":false
+        }
+    }]);
+    let mut managed = process();
+    managed["bindings"][0]["source"] = json!("DEVNOOK");
+    managed["bindings"][0]["service_id"] = json!("managed");
+    let ports = managed["bindings"].clone();
+    let mut replacement = managed.clone();
+    replacement["fingerprint"] = json!("different-instance");
+    with_server(
+        vec![
+            ("list_projects", ok(projects)),
+            ("list_services", ok(services.clone())),
+            ("list_ports", ok(ports.clone())),
+            ("inspect_process", ok(managed)),
+            ("list_services", ok(services)),
+            ("list_ports", ok(ports)),
+            ("inspect_process", ok(replacement)),
+        ],
+        Default::default(),
+        |client| {
+            let error = client.open_project_page("app", "docs").unwrap_err();
+            assert!(error.contains("进程身份已变化"), "{error}");
+        },
+    );
+}

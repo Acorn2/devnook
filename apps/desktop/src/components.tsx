@@ -2,7 +2,6 @@ import { t } from './i18n';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { ArrowUpRight, Check, Copy, Folder, X } from 'lucide-react';
 import { typeNames, type Candidate } from './types';
-import { technologyColor } from './ColorLabels';
 
 export function Modal({
   title,
@@ -78,17 +77,16 @@ export function ProjectGlyph({ type, small = false }: { type: string; small?: bo
 }
 
 export function Tags({ project }: { project: Candidate }) {
+  const labels = [
+    t(typeNames[project.project_type]) || project.project_type,
+    ...project.frameworks.slice(0, 3),
+    ...(project.is_monorepo ? ['Monorepo'] : []),
+  ];
   return (
-    <div className="tags">
-      <span data-color={technologyColor(project.project_type)}>
-        {t(typeNames[project.project_type]) || project.project_type}
-      </span>
-      {project.frameworks.slice(0, 3).map((v) => (
-        <span key={v} data-color={technologyColor(v)}>
-          {v}
-        </span>
+    <div className="tags" title={labels.join(' · ')}>
+      {labels.map((label, index) => (
+        <span key={`${index}:${label}`}>{label}</span>
       ))}
-      {project.is_monorepo && <span data-color="violet">Monorepo</span>}
     </div>
   );
 }
@@ -157,10 +155,12 @@ export function EmptyState({
 
 export function CopyButton({
   text,
+  label,
   done,
   failed,
 }: {
   text: string;
+  label?: string;
   done: () => void;
   failed: (e: unknown) => void;
 }) {
@@ -168,11 +168,12 @@ export function CopyButton({
     <button
       type="button"
       className="icon-button"
-      aria-label={t('复制路径')}
+      aria-label={label ?? t('复制路径')}
+      title={label}
       onClick={async () => {
         try {
           if (!navigator.clipboard)
-            throw new Error(t('当前窗口无法访问剪贴板，请手动选择路径复制。'));
+            throw new Error(t('当前窗口无法访问剪贴板，请手动选择文本复制。'));
           await navigator.clipboard.writeText(text);
           done();
         } catch (e) {

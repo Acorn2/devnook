@@ -12,7 +12,7 @@ use std::{
 };
 
 #[cfg(target_os = "macos")]
-mod macos;
+pub(crate) mod macos;
 const APP_PREFIX: &str = "APP:";
 struct KnownApp {
     legacy: &'static str,

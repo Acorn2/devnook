@@ -23,7 +23,7 @@
   <a href="#features">What it does</a> ·
   <a href="#quick-demos">Quick demos</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#cli-and-ai-assistants">CLI / MCP</a> ·
+  <a href="#cli-and-ai-assistants">CLI / Agent Skill</a> ·
   <a href="#documentation">Documentation</a> ·
   <a href="#future-directions">Future directions</a> ·
   <a href="LICENSE">MIT License</a>
@@ -52,6 +52,8 @@ If you work across several local projects, start with these tasks:
 
 Choose a code directory, review candidates, internal services, and shared components, then select what to import. Frontends and backends in one repository can stay together; independent repositories can remain separate.
 
+- Register lightweight folders containing scripts or HTML directly from **Scan projects**, even without a project manifest.
+- Use **Page shortcuts** to open local HTML reports or jump to a path such as `/docs` on a registered service.
 - Find projects by name, path, stack, category, and service listening status. Use favorites and bulk categorization.
 - Switch between a compact list, cards, and a table. Collapse category groups and keep display preferences locally.
 - Open projects in installed editors and IDEs such as VS Code, Cursor, and JetBrains. Set global or per-project defaults, or open Finder / Terminal.
@@ -96,7 +98,7 @@ Web services offer an **Open in browser** button and a copyable access URL. HTTP
 
 Services started in a terminal or IDE remain external. After identity checks, you can stop one normally, or reuse a saved configuration and separately confirm a switch to DevNook management. Create another configuration only when needed. Configurations without a run show “Not started”; starting normally never stops the external instance. The old environment, historical logs, and IDE debugging session are not migrated.
 
-Service details include “Let AI continue managing this service” to copy its CLI commands and Codex / IDE handoff instructions, or open existing MCP access settings. You and your AI assistant can keep using the same saved configuration. Copying instructions does not execute commands, create grants, or modify client settings.
+Use the desktop app or the local CLI to inspect and control managed services. After switching an external service to managed mode, ask the original Codex or IDE session to use the saved configuration to avoid duplicate launches.
 
 ### Trace a listening port to its process and project
 
@@ -130,9 +132,9 @@ Closing the main window keeps menu bar access available. Reopen it from the Dock
 
 ### Terminal access, AI assistants, and display preferences
 
-The CLI and optional MCP integration share the desktop’s local backend, project library, service configuration, and run history. Query from a terminal or let a coding assistant read state and logs. MCP is read-only by default; control requires a separate scoped grant and the relevant confirmation flow. See [CLI and AI assistants](#cli-and-ai-assistants) below.
+The CLI shares the desktop app’s backend, project library, service configuration, and run history. The Agent Skill in AI Integration inventories local projects and registers their services and pages after confirmation. [CLI and AI assistants](#cli-and-ai-assistants)
 
-The desktop supports **light / dark themes** and **Simplified Chinese / English**. A Chinese primary system language selects Chinese on first launch; all other languages select English. Change it under **Settings → Language** and DevNook remembers your manual choice. Everyday desktop use requires no MCP setup.
+The desktop supports **light / dark themes** and **Simplified Chinese / English**. A Chinese primary system language selects Chinese on first launch; all other languages select English. Change it under **Settings → Language** and DevNook remembers your manual choice.
 
 <details>
 <summary>Project recognition and scan limits</summary>
@@ -192,6 +194,8 @@ Scanning, importing, and saving configuration do not execute project commands. T
 
 Use the CLI for terminal queries and scripts. It shares the local backend, configuration, and run history with the desktop app.
 
+On macOS builds with the embedded CLI, run `/Applications/DevNook.app/Contents/MacOS/devnook-desktop --help` or use the executable’s absolute path if the app is installed elsewhere. You can also build the standalone `devnook` executable from source.
+
 ```sh
 pnpm build:cli
 ./target/debug/devnook --help
@@ -203,24 +207,17 @@ pnpm build:cli
 
 The CLI also supports service logs, starts, stops, restarts, and startup plans, with a global `--json` output option. Operations that change runtime state follow the relevant preview and confirmation flow. See the [CLI reference](docs/PHASE-3.md#cli) in Chinese for commands.
 
-### MCP (optional)
+### Agent Skill: Let AI register projects, services, and HTML pages
 
-The stdio MCP adapter lets an AI coding assistant query projects, services, ports, and logs. Find the desktop setup under **Settings → Advanced → AI assistant integration**.
+An AI-built project can contain a Python backend, a Vue frontend, and standalone HTML reports in one folder. The [`devnook-register` skill](skills/devnook-register/SKILL.md) reads the README, entry points, and routes to identify how each service runs and which pages belong in DevNook. It can also register folders the scanner misses.
 
-Replace the executable path below with the absolute path to your local CLI. Adapt the configuration to your MCP client's format:
+Clone or download this repository from GitHub and copy the entire `skills/devnook-register` folder into your client’s skills directory. Codex can use `~/.agents/skills/` or a configured `~/.codex/skills/` directory. For Antigravity and other clients, use their configured skills directory. The registration script requires Node.js 20+ and works with the embedded CLI on supported builds or a standalone CLI built from source. [Installation and CLI discovery details](skills/devnook-register/references/cli-and-schema.md)
 
-```json
-{
-  "mcpServers": {
-    "devnook": {
-      "command": "/absolute/path/to/devnook",
-      "args": ["mcp", "serve"]
-    }
-  }
-}
-```
+Open the project and ask your assistant:
 
-The default connection exposes queries only. Service control requires a separate scoped grant and the relevant confirmation flow. MCP does not expose arbitrary shell execution, service configuration writes, external process termination, or force-stop operations. See the [MCP setup guide](docs/PHASE-3.md#mcp-接入) in Chinese for configuration and permission details.
+> Use devnook-register to register this project’s frontend, backend services, and HTML pages with DevNook. Show me a preview and wait for my confirmation before saving.
+
+The skill performs a read-only inventory, skips `.env` and credential files, and saves configurations and page shortcuts after confirmation. It does not run project code or start or stop services.
 
 ## Data and process control
 
@@ -278,7 +275,7 @@ apps/
   desktop/
     src/              React + TypeScript interface
     src-tauri/        Tauri native adapter
-  cli/                CLI and stdio MCP
+  cli/                Standalone and embedded CLI
 crates/
   devnook-core/       Scanning, storage, processes, services, and orchestration
 site/                 Static Chinese and English product website
@@ -298,7 +295,7 @@ The following detailed guides are currently in Chinese. Both README versions cov
 | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [User guide](docs/USAGE.md)                                                                   | Project discovery, editor selection, services, appearance, language, and upgrades |
 | [Service supervision](docs/PHASE-2.md)                                                        | Lifecycle, readiness checks, logs, and process identity                           |
-| [Startup plans, CLI, and MCP](docs/PHASE-3.md)                                                | Dependency orchestration, terminal commands, AI integration, and grants           |
+| [Startup plans, CLI, and Agent Skill](docs/PHASE-3.md)                                                | Dependency orchestration, terminal commands, and project registration           |
 | [Scanner design](docs/scanner-features-plan.md)                                               | Project manifests, module declarations, and scan limits                           |
 | [Service eligibility](docs/service-eligibility-plan.md)                                       | Distinguishing services, development servers, and clients                         |
 | [Architecture](ARCHITECTURE.md) · [Tech stack](TECH-STACK.md) · [Interface design](DESIGN.md) | Engineering structure and design conventions                                      |

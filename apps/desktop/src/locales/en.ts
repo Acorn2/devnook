@@ -1,5 +1,69 @@
 // Chinese source messages are stable catalog keys; runtime data is never translated.
 export const english: Record<string, string> = {
+  项目记录不存在: 'The project record does not exist.',
+  项目名称或分类长度不合法: 'The project name or category has an invalid length.',
+  静态页面: 'Static pages',
+  页面: 'Pages',
+  项目页面: 'Project pages',
+  '打开页面 {{0}}': 'Open page {{0}}',
+  管理页面: 'Manage pages',
+  添加页面: 'Add page',
+  '还没有快捷页面。': 'No page shortcuts yet.',
+  打开: 'Open',
+  删除: 'Delete',
+  页面已删除: 'Page removed',
+  页面名称: 'Page name',
+  页面类型: 'Page type',
+  '本地 HTML 文件': 'Local HTML file',
+  服务页面路径: 'Service page path',
+  关联服务: 'Linked service',
+  '本项目暂无已登记服务。': 'This project has no saved services.',
+  服务配置不存在或已归档: 'The service configuration is missing or archived.',
+  '项目内 HTML 路径': 'HTML path within the project',
+  '选择项目内 HTML 文件': 'Choose an HTML file in the project',
+  '请选择项目目录内的 HTML 文件': 'Choose an HTML file inside the project folder.',
+  选择文件: 'Choose file',
+  '说明（可选）': 'Description (optional)',
+  保存页面: 'Save page',
+  页面已保存: 'Page saved',
+  登记当前目录: 'Register this folder',
+  项目目录已登记: 'Project folder registered',
+  '将上方目录直接登记为项目，适用于没有项目清单的目录。':
+    'Register the folder above as a project, including folders without a manifest.',
+  登记项目需要绝对目录路径: 'Project registration requires an absolute folder path.',
+  项目目录不存在或不可访问: 'The project folder is missing or inaccessible.',
+  '登记路径必须是真实目录，不能是符号链接':
+    'Choose a real folder for registration. Symbolic links are unsupported.',
+  '项目目录路径必须为 UTF-8': 'The project folder path must be UTF-8.',
+  登记的项目类型无效: 'Invalid project type for registration.',
+  '项目框架最多 16 项，每项最多 40 字符':
+    'Enter up to 16 frameworks, with at most 40 characters each.',
+  项目目录已变化或不可访问: 'The project folder changed or is inaccessible.',
+  'HTML 路径必须是项目内的相对路径（最多 512 字节）':
+    'Enter a project-relative HTML path of at most 512 bytes.',
+  'HTML 文件不存在或不可访问': 'The HTML file is missing or inaccessible.',
+  'HTML 路径不能包含符号链接': 'The HTML path contains a symbolic link.',
+  '请选择 .html 或 .htm 文件': 'Choose an .html or .htm file.',
+  'HTML 文件必须位于项目目录内，且不能经过符号链接':
+    'The HTML file must be inside the project folder and use a path free of symbolic links.',
+  '服务页面路径必须以 / 开头，且不能包含主机、反斜杠、空白或控制字符（最多 512 字节）':
+    'Enter a service page path starting with /, without a host, backslashes, whitespace or control characters (up to 512 bytes).',
+  服务页面地址无效: 'Invalid service page address.',
+  '无法打开 HTML 文件，请检查系统默认应用设置':
+    'Could not open the HTML file. Check the system default apps.',
+  '系统默认应用未接受 HTML 文件打开请求': 'The system default app declined the HTML open request.',
+  '页面名称不能为空，且最多 80 字符': 'Enter a page name of at most 80 characters.',
+  '页面说明最多 160 字符': 'Enter up to 160 characters for the page description.',
+  请选择本项目的服务: 'Choose a service in this project.',
+  关联服务必须属于当前项目: 'The linked service must belong to this project.',
+  项目快捷页面不存在: 'The project page shortcut does not exist.',
+  '每个项目最多保存 32 个快捷页面': 'Each project can have up to 32 page shortcuts.',
+  '关联服务尚未运行或未监听端口，请先启动服务':
+    'Start the linked service and wait for it to listen on a port.',
+  '项目登记与快捷页面操作仅供本地桌面应用和 CLI 使用':
+    'Project registration and page actions are available through the local desktop app and CLI.',
+  '当前运行中的旧版后台 Core 暂不支持此功能，请先正常停止托管服务并退出旧版 DevNook 后重试':
+    'The running Core is too old for this action. Stop managed services normally, quit the older DevNook app, then try again.',
   '将停止的外部进程：': 'External process to stop:',
   停止旧实例并以托管方式重启: 'Stop old instance and restart under DevNook',
 
@@ -67,9 +131,26 @@ export const english: Record<string, string> = {
   '终端命令（CLI）': 'Terminal commands (CLI)',
   '在终端或脚本中查看服务、读取日志、启动已保存的启动方案。CLI 与桌面共用项目、配置和运行记录。':
     'Inspect services, read logs, and start saved plans from a terminal or script. The CLI shares projects, configuration, and run history with the desktop app.',
-  '未加入 PATH 时，将示例中的 devnook 替换为 CLI 可执行文件的绝对路径。源码运行可先执行':
-    'If the CLI is not on PATH, replace devnook in these examples with its absolute executable path. To build from source, run',
-  '构建。': 'first.',
+  '本机 CLI 路径': 'Local CLI path',
+  默认安装路径: 'Default install path',
+  '复制 CLI 路径': 'Copy CLI path',
+  '新版桌面应用内置 CLI。可以用上面的绝对路径替换示例中的 devnook，也可以从源码执行 pnpm build:cli 构建独立 CLI。':
+    'Newer desktop builds include the CLI. Use the absolute path above in place of devnook in the examples, or run pnpm build:cli from source to build the standalone CLI.',
+  'AI 助手一键登记（Agent Skill）': 'Project registration with an AI assistant (Agent Skill)',
+  '让 Codex、Antigravity 等支持 Agent Skills 的助手只读盘点前端、后端服务和独立 HTML 页面，预览并确认后再登记到 DevNook。盘点不执行项目代码、不读取 .env，也不自动启停服务。':
+    'Codex, Antigravity, and other assistants that support Agent Skills can inspect frontends, backend services, and standalone HTML pages and register them with DevNook after you review and confirm. The inventory is read-only, skips .env, and runs no project code or service commands.',
+  '从 GitHub 安装 Skill': 'Install the skill from GitHub',
+  '在尚无 devnook 子目录的位置手动运行以下命令。若客户端使用 ~/.codex/skills/ 或其他 Skill 目录，请替换目标路径。':
+    'Run these commands manually from a directory that has no devnook subdirectory. If your client uses ~/.codex/skills/ or another skills directory, replace the destination.',
+  复制安装命令: 'Copy install commands',
+  安装命令已复制: 'Install commands copied',
+  可以这样对助手说: 'Try this prompt',
+  '用 devnook-register 只盘点当前项目的前端服务、后端服务和 HTML 页面。其他项目提供的 API 只在预览里说明。先给我看登记预览，确认后再保存到 DevNook。':
+    'Use devnook-register to inventory only this project’s frontend services, backend services, and HTML pages. Show me a preview and note any APIs provided by other projects. Wait for my confirmation before saving to DevNook.',
+  复制对话话术: 'Copy prompt',
+  对话话术已复制: 'Prompt copied',
+  '复制只写入剪贴板，不会执行命令、修改客户端配置或启动服务。':
+    'Copying only writes to the clipboard. It does not run commands, change client settings, or start services.',
   'AI 助手接入（MCP，可选）': 'AI assistant integration (MCP, optional)',
   '希望 AI 编程助手复用 DevNook 的服务配置、查看日志，并让它启动的服务也能在桌面管理时，再配置此接入。 日常使用桌面和 CLI 无需接入 MCP。':
     'Connect an AI coding assistant when you want it to use DevNook service configurations, read logs, and launch services you can manage here. Desktop and CLI use do not require MCP.',
@@ -167,7 +248,11 @@ export const english: Record<string, string> = {
   收藏: 'Favorite',
   '收藏项目 {{0}}': 'Favorite project {{0}}',
   '取消收藏项目 {{0}}': 'Unfavorite project {{0}}',
-  '发现 {{0}} 个服务监听进程': 'Listening service processes: {{0}}',
+  '发现 {{0}} 个服务监听进程，实际端口 {{1}}':
+    'Listening service processes: {{0}}. Actual ports: {{1}}',
+  '1 个项目': '1 project',
+  '{{0}} 个项目': '{{0}} projects',
+  端口状态说明: 'About project listening status',
   未检测到服务监听: 'No service listener detected',
   监听状态未获取: 'Listening status not loaded',
   '管理 {{0}}': 'Manage {{0}}',
@@ -930,8 +1015,8 @@ export const english: Record<string, string> = {
   数据留在本机: 'Data stays on this device',
   不改动项目: 'No project changes',
   复制路径: 'Copy path',
-  '当前窗口无法访问剪贴板，请手动选择路径复制。':
-    'Clipboard access is unavailable. Select the path and copy it manually.',
+  '当前窗口无法访问剪贴板，请手动选择文本复制。':
+    'Clipboard access is unavailable. Select the text and copy it manually.',
   多语言: 'Multiple languages',
   界面语言: 'Language',
   语言: 'Language',
@@ -1110,7 +1195,7 @@ export const english: Record<string, string> = {
   项目库锁异常: 'Project library lock error',
   'DevNook 快捷面板': 'DevNook quick panel',
   '{{0}} 运行中': '{{0}} running',
-  '{{0}} 需关注': '{{0}} need attention',
+  '{{0}} 需关注': 'Attention · {{0}}',
   菜单栏快捷入口: 'Menu bar quick access',
   暂时无法读取服务: 'Services are unavailable',
   '正在读取服务…': 'Reading services…',
@@ -1171,4 +1256,52 @@ export const english: Record<string, string> = {
   'TCP 绑定': 'TCP bindings',
   '{{0}} 个托管服务运行中': '{{0}} managed services running',
   '{{0}} 个服务需要关注': '{{0}} services need attention',
+  'AI 集成': 'AI integrations',
+  '用 Agent Skill 让 AI 助手一键盘点登记项目，或通过 CLI / MCP 协同管理服务。':
+    'Use Agent Skills to inventory and register projects with an AI assistant, or manage services via CLI and MCP.',
+  '通用 / Antigravity': 'General / Antigravity',
+  Codex: 'Codex',
+  'Claude Code': 'Claude Code',
+  '安装 Skill（只需一次）': 'Install the Skill (one-time setup)',
+  '选择客户端对应的 Skill 目录，在尚无 devnook 子目录的位置手动运行以下命令。':
+    'Choose the skills directory for your client and run these commands manually from a folder with no devnook subdirectory.',
+  '选择 Skill 安装目录': 'Choose skill install directory',
+  '对助手这样说（每次新项目复用）': 'Prompt your assistant (reusable for every new project)',
+  '在目标项目目录中向 AI 助手发送以下话术，预览确认后即可自动登记。':
+    'Send this prompt to your AI assistant inside the target project folder, then review and confirm.',
+  '无需手动填写服务与页面配置，让 AI 助手只读盘点并预览登记。':
+    'Skip manual service and page forms by letting an AI assistant inspect read-only and preview registration.',
+  '展开 MCP 接入与授权管理': 'Configure MCP access and control grants',
+  项目登记方式: 'Project registration method',
+  本地目录扫描: 'Local folder scan',
+  'AI 助手一键登记': 'AI assistant registration',
+  '查看全部 AI 集成（CLI / MCP）': 'View all AI integrations (CLI / MCP)',
+  关闭: 'Close',
+  'MCP 默认只读。控制服务需在 AI 集成中明确创建范围授权并配置客户端；启动和重启仍使用短期确认。此处不会创建授权或执行命令。':
+    'MCP is read-only by default. Service control requires an explicit scoped grant in AI integrations and client setup. Starting and restarting still use short-lived confirmations. Nothing here creates grants or executes commands.',
+  '用 devnook-register 排查并修复这个 DevNook 服务的启动配置（只更新已有服务，不要新建重复配置）：':
+    'Use devnook-register to diagnose and fix this DevNook service startup configuration (update the existing service in place; do not create a duplicate):',
+  '最近错误日志片段（已优先提取 stderr）：': 'Recent error log excerpt (stderr prioritized):',
+  '最近运行日志片段：': 'Recent run log excerpt:',
+  '请先只读检查项目文件（如 package.json、pyproject.toml、Makefile、README 等）和上述日志，判断启动命令或工作目录问题；不要读取 .env，不要直接执行项目脚本或自动启动服务。':
+    'Inspect project files (such as package.json, pyproject.toml, Makefile, README) and the log above read-only to identify command or working directory issues; do not read .env, run project scripts, or start services automatically.',
+  '确认正确配置后，请复用上面的 service_id（{{0}}）通过 devnook-register（先 --dry-run 预览，经我确认后再 --apply）更新该已有服务配置，不要重复创建新服务。':
+    'After confirming the right configuration, reuse the service_id above ({{0}}) to update this existing service via devnook-register (preview with --dry-run first, then --apply after I confirm); do not create a duplicate service.',
+  '若尚未安装 devnook-register，可直接给出修改后的启动命令与工作目录建议，或在核对后用 devnook service save 更新。':
+    'If devnook-register is not installed yet, suggest the updated launch command and working directory, or update it with devnook service save after review.',
+  '已复制排查指令，可粘贴给项目中的 AI 助手':
+    'Diagnostic prompt copied. Paste it into your project AI assistant.',
+  '正在提取日志…': 'Collecting logs…',
+  '复制给 AI 排查命令': 'Copy for AI to fix command',
+  '未安装 Skill？': 'Skill not installed?',
+  '请在旧版中正常停止托管服务并退出旧应用。等后台正常退出后，点击“重新连接”。项目和服务配置会保留。':
+    'Gracefully stop managed services in the old app and quit it. Once the backend exits normally, choose Reconnect. Project and service configurations are retained.',
+  '用 Agent Skill 让 AI 助手一键盘点登记项目和服务配置。':
+    'Use Agent Skills to inventory and register projects and service configurations with an AI assistant.',
+  '管理本地项目、服务和端口，支持通过 Agent Skill 与 AI 助手协同登记。':
+    'Manage local projects, services, and ports, with AI-assisted registration via Agent Skills.',
+  '若旧实例由 Codex 或 IDE 维护，切换后请告知原会话不要重复启动该服务。':
+    'If Codex or an IDE maintains the old instance, tell that session not to restart it after switching.',
+  '若尚未安装 devnook-register，可直接给出修改后的启动命令与工作目录建议，方便我在 DevNook 中手动修改。':
+    'If devnook-register is not installed yet, suggest the updated launch command and working directory so I can edit it manually in DevNook.',
 };

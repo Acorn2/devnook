@@ -9,10 +9,11 @@
 }
 /* A menu surface must not inherit the main workbench's page padding. */
 main.tray-panel {
+  --tray-row-height: 22px;
   width: 100%;
-  max-width: none;
+  max-width: 340px;
   height: 100%;
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -27,10 +28,10 @@ main.tray-panel {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   height: 34px;
-  padding: 0 8px 0 10px;
+  padding: 0 8px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-top);
 }
@@ -55,15 +56,18 @@ main.tray-panel {
 .tray-summary-pills {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   overflow: hidden;
 }
 .tray-pill {
   font-size: 11px;
   line-height: 16px;
-  padding: 0 6px;
+  min-width: 0;
+  padding: 0 4px;
   border-radius: 999px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
 }
@@ -210,8 +214,8 @@ main.tray-panel {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  min-height: 28px;
+  height: var(--tray-row-height);
+  min-height: var(--tray-row-height);
   padding: 0 4px 0 6px;
   border-radius: 6px;
   color: var(--text);
@@ -259,11 +263,11 @@ main.tray-panel {
   gap: 6px;
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--tray-row-height);
   padding: 0;
   text-align: left;
   white-space: nowrap;
-  line-height: 28px;
+  line-height: var(--tray-row-height);
   color: inherit;
   background: transparent;
 }
@@ -350,6 +354,7 @@ main.tray-panel {
 }
 .tray-service-actions > button {
   grid-row: 1;
+  height: var(--tray-row-height);
 }
 .tray-service-actions:empty {
   display: none;

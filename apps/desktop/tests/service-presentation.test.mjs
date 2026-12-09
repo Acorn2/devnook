@@ -23,8 +23,10 @@ const {
   relativeServiceDirectory,
   externalServiceChoices,
   externalPortConflict,
-  serviceCliCommands,
-  serviceAgentInstructions,
+  serviceCommandSummary,
+  redactDiagnosticLogLine,
+  selectDiagnosticLogLines,
+  serviceFailureRepairPrompt,
   serviceIsActive,
   formatMemoryBytes,
   formatCpuTime,
@@ -100,6 +102,54 @@ test('a saved Vite service hides only its own draft, not the FastAPI draft at th
   assert.deepEqual(
     pendingServiceDrafts(drafts, [...saved, { definition: backend.definition }], ''),
     [],
+  );
+});
+
+test('a saved pnpm workspace command hides only the covered component suggestion', () => {
+  const root = project.canonical_path;
+  const definition = {
+    project_id: 'workbench',
+    working_directory: root,
+    executable: '/opt/homebrew/bin/pnpm',
+    args: ['--filter', '@app/web', 'dev'],
+  };
+  const workspace = { working_directory: root, package_name: '@app/web', script: 'dev' };
+  const draft = (name, workspace_launch, directory = root + '/' + name) => ({
+    definition: { name, project_id: definition.project_id, working_directory: directory },
+    command: 'pnpm run ' + (workspace_launch?.script || 'dev'),
+    workspace_launch,
+  });
+  const web = draft('apps/web', workspace);
+  const api = draft('apps/api', { ...workspace, package_name: '@app/api' });
+  const rootDraft = draft('project', undefined, root);
+  const drafts = [web, api, rootDraft];
+  assert.deepEqual(pendingServiceDrafts(drafts, [], ''), drafts);
+  for (const args of [
+    definition.args,
+    ['--filter=@app/web', 'run', 'dev'],
+    ['-F', '@app/web', 'dev'],
+  ]) {
+    for (const current_run of [null, { state: 'READY' }, { state: 'STOPPED' }]) {
+      assert.deepEqual(
+        pendingServiceDrafts(drafts, [{ definition: { ...definition, args }, current_run }], ''),
+        [api, rootDraft],
+      );
+    }
+  }
+  for (const args of [
+    ['--filter', '@app/web', 'start'],
+    ['--filter', '@app/*', 'dev'],
+    ['--filter', '@app/web', '--filter', '@app/api', 'dev'],
+  ]) {
+    assert.deepEqual(
+      pendingServiceDrafts(drafts, [{ definition: { ...definition, args } }], ''),
+      drafts,
+    );
+  }
+  assert.deepEqual(pendingServiceDrafts([draft('apps/web')], [{ definition }], '').length, 1);
+  assert.deepEqual(
+    pendingServiceDrafts([web], [{ definition: { ...definition, project_id: 'other' } }], ''),
+    [web],
   );
 });
 
@@ -245,29 +295,6 @@ test('active managed runs never become selectable takeover targets, including un
     assert.equal(serviceIsActive(state), true);
   for (const state of [undefined, 'STOPPED', 'BLOCKED', 'CRASHED'])
     assert.equal(serviceIsActive(state), false);
-});
-
-test('AI handoff uses the saved service ID and current CLI, without shell launch or implicit approval', () => {
-  initializeLanguage('zh');
-  const id = "id';$(do-not-execute)";
-  const commands = serviceCliCommands(id);
-  assert.equal(commands.split('\n').length, 5);
-  assert.ok(commands.includes("service status 'id'\\'';$(do-not-execute)'"));
-  assert.ok(commands.includes(' --limit 100'));
-  assert.ok(!commands.includes('--yes'));
-  assert.ok(!commands.includes('kill '));
-  const instructions = serviceAgentInstructions('saved-id');
-  assert.ok(instructions.includes('service_id: "saved-id"'));
-  assert.ok(instructions.includes('不要重复执行旧终端启动命令'));
-  assert.ok(instructions.includes('既有运行'));
-  assert.ok(!instructions.includes('DEVNOOK_MCP_TOKEN='));
-  initializeLanguage('en');
-  assert.ok(serviceAgentInstructions('saved-id').includes('connected DevNook MCP'));
-  assert.equal(
-    serviceCliCommands('saved-id'),
-    "devnook service status 'saved-id'\ndevnook service logs 'saved-id' --limit 100\ndevnook service start 'saved-id'\ndevnook service restart 'saved-id'\ndevnook service stop 'saved-id'",
-  );
-  initializeLanguage('zh');
 });
 
 test('memory and CPU time formatting handles various byte and time ranges gracefully', () => {
@@ -417,4 +444,80 @@ test('groupServicesByProject preserves first-seen project order and groups sibli
       { id: 'missing', name: '已移除的项目', favorite: false, names: ['orphan'] },
     ],
   );
+});
+
+test('failure diagnostic prompt prioritizes stderr, redacts secrets, and guides in-place devnook-register update', () => {
+  initializeLanguage('zh-CN');
+  const def = {
+    id: 'svc-frontend',
+    name: 'frontend',
+    working_directory: '/Projects/source-desk/frontend',
+    executable: 'npm',
+    args: ['run', 'dev'],
+    shell_mode: false,
+    expected_ports: [3000],
+  };
+  assert.equal(serviceCommandSummary(def), 'npm "run" "dev"');
+  assert.equal(
+    serviceCommandSummary({ executable: 'pnpm dev', args: [], shell_mode: true }),
+    '/bin/zsh -lc pnpm dev',
+  );
+
+  assert.equal(
+    redactDiagnosticLogLine('Authorization: Bearer super-secret-token-123'),
+    'Authorization: Bearer [REDACTED]',
+  );
+  assert.equal(
+    redactDiagnosticLogLine(
+      'DATABASE_URL=postgres://admin:p4ss@localhost:5432/db OPENAI_API_KEY=sk-123 PORT=3000',
+    ),
+    'DATABASE_URL=postgres://admin:[REDACTED]@localhost:5432/db OPENAI_API_KEY=[REDACTED] PORT=3000',
+  );
+
+  const logs = [
+    '[1795187637] [stdout] GET /ops/login 200 in 84ms',
+    '[1795187638] [stderr] Error: missing script: dev API_TOKEN=topsecret',
+    '[1795187639] [stderr] npm ERR! Exit status 1',
+  ];
+  const picked = selectDiagnosticLogLines(logs, 10);
+  assert.equal(picked.prioritizedStderr, true);
+  assert.equal(picked.lines.length, 2);
+  assert.ok(picked.lines[0].includes('API_TOKEN=[REDACTED]'));
+  assert.ok(!picked.lines[0].includes('topsecret'));
+
+  const fallback = selectDiagnosticLogLines(
+    ['[1795187637] [stdout] line 1', '[1795187638] [stdout] line 2'],
+    1,
+  );
+  assert.equal(fallback.prioritizedStderr, false);
+  assert.equal(fallback.lines.length, 1);
+  assert.ok(fallback.lines[0].includes('line 2'));
+
+  const promptZh = serviceFailureRepairPrompt({
+    definition: def,
+    project: { name: 'source-desk', canonical_path: '/Projects/source-desk' },
+    run: { error: '进程在就绪检查通过前退出', exit_code: 1 },
+    logLines: logs,
+  });
+  assert.ok(promptZh.includes('devnook-register'));
+  assert.ok(promptZh.includes('service_id: "svc-frontend"'));
+  assert.ok(promptZh.includes('working_directory: /Projects/source-desk/frontend'));
+  assert.ok(promptZh.includes('command: npm "run" "dev"'));
+  assert.ok(promptZh.includes('exit_code: 1'));
+  assert.ok(promptZh.includes('最近错误日志片段（已优先提取 stderr）：'));
+  assert.ok(promptZh.includes('--dry-run'));
+  assert.ok(promptZh.includes('不要读取 .env'));
+  assert.ok(!promptZh.includes('topsecret'));
+
+  initializeLanguage('en-US');
+  const promptEn = serviceFailureRepairPrompt({
+    definition: def,
+    project: { name: 'source-desk', canonical_path: '/Projects/source-desk' },
+    run: { error: '进程在就绪检查通过前退出', exit_code: 1 },
+    logLines: [],
+  });
+  assert.ok(promptEn.includes('Use devnook-register to diagnose and fix'));
+  assert.ok(promptEn.includes('The process exited before it was ready.'));
+  assert.ok(!promptEn.includes('```text'));
+  initializeLanguage('zh-CN');
 });

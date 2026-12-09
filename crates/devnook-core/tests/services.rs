@@ -409,6 +409,65 @@ fn external_service_stop_reuses_pid_confirmation_without_adopting_the_process() 
 }
 
 #[test]
+fn framework_python_external_service_stops_after_pid_confirmation() {
+    let Ok(python) = fs::canonicalize(
+        "/Library/Frameworks/Python.framework/Versions/Current/Resources/Python.app/Contents/MacOS/Python",
+    ) else {
+        eprintln!("python.org framework is absent; skipping the native Python.app fixture");
+        return;
+    };
+    let h = Harness::new();
+    let directory = h.temp.path().join("app");
+    fs::write(
+        directory.join("devnook_fixture.py"),
+        "from http.server import HTTPServer, SimpleHTTPRequestHandler\n\
+         HTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler).serve_forever()\n",
+    )
+    .unwrap();
+    let mut child = ChildGuard(
+        Command::new(&python)
+            .args(["-B", "-m", "devnook_fixture", "web"])
+            .current_dir(&directory)
+            .spawn()
+            .unwrap(),
+    );
+    let pid = child.0.id();
+    let binding = wait(|| {
+        process::list_ports()
+            .ok()?
+            .into_iter()
+            .find(|b| b.pid == pid)
+    });
+    let detail = h.core.inspect(pid).unwrap();
+    assert_eq!(detail.executable.as_deref(), python.to_str());
+    let mut without_listener = detail;
+    without_listener.bindings.clear();
+    assert!(process::stop_eligibility(&without_listener, &Default::default()).is_err());
+
+    let _daemon = daemon(h.temp.path());
+    let client = CoreClient::with_launcher(h.temp.path(), launcher()).unwrap();
+    let preview: devnook_core::model::StopPreview = client
+        .invoke(
+            "prepare_external_service_stop",
+            serde_json::json!({ "pid": pid }),
+        )
+        .unwrap();
+    assert!(preview.process.can_stop);
+    assert!(child.0.try_wait().unwrap().is_none());
+    client.confirm_stop(&preview.token, pid).unwrap();
+    let status = wait(|| child.0.try_wait().unwrap());
+    use std::os::unix::process::ExitStatusExt;
+    assert_eq!(status.signal(), Some(libc::SIGTERM));
+    assert!(process::list_ports()
+        .unwrap()
+        .iter()
+        .all(|current| current.pid != pid || current.port != binding.port));
+    client
+        .invoke::<()>("shutdown", serde_json::json!({}))
+        .unwrap();
+}
+
+#[test]
 fn external_stop_observation_reports_the_new_instance_without_stopping_it() {
     let h = Harness::new();
     let mut external = ExternalNode::new(&h, "same-command-respawn");

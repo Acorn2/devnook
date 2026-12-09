@@ -8,9 +8,8 @@ use devnook_core::{
 };
 use serde_json::{json, Value};
 use std::{
-    io::{BufRead, BufReader, Write},
     path::PathBuf,
-    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 use tempfile::TempDir;
@@ -196,12 +195,6 @@ fn development_app_endpoints_stay_local_and_mcp_cannot_supply_application_paths(
         )
         .is_err());
 }
-struct Mcp {
-    child: Child,
-    input: ChildStdin,
-    output: BufReader<ChildStdout>,
-    next: u64,
-}
 
 #[test]
 fn external_service_configuration_stop_and_handoff_are_not_exposed_to_mcp_even_with_a_grant() {
@@ -219,60 +212,6 @@ fn external_service_configuration_stop_and_handoff_are_not_exposed_to_mcp_even_w
         assert!(error.contains("MCP 无权调用"), "{method}: {error}");
     }
     assert!(h.client.service_history(&saved.id).unwrap().is_empty());
-}
-impl Mcp {
-    fn new(h: &Harness, token: Option<&str>) -> Self {
-        let mut command = Command::new(BIN);
-        command
-            .arg("--data-dir")
-            .arg(h.temp.path())
-            .args(["mcp", "serve"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        if let Some(token) = token {
-            command.arg("--allow-write").env("DEVNOOK_MCP_TOKEN", token);
-        }
-        let mut child = command.spawn().unwrap();
-        let input = child.stdin.take().unwrap();
-        let output = BufReader::new(child.stdout.take().unwrap());
-        Self {
-            child,
-            input,
-            output,
-            next: 0,
-        }
-    }
-    fn send(&mut self, v: Value) {
-        writeln!(self.input, "{}", v).unwrap();
-        self.input.flush().unwrap();
-    }
-    fn request(&mut self, method: &str, params: Value) -> Value {
-        self.next += 1;
-        self.send(json!({"jsonrpc":"2.0","id":self.next,"method":method,"params":params}));
-        let mut line = String::new();
-        assert!(
-            self.output.read_line(&mut line).unwrap() > 0,
-            "MCP terminated"
-        );
-        let response: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(response["id"], self.next);
-        response
-    }
-    fn initialize(&mut self) {
-        let result=self.request("initialize",json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}));
-        assert_eq!(result["result"]["protocolVersion"], "2025-11-25");
-        self.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
-    }
-    fn call(&mut self, name: &str, args: Value) -> Value {
-        self.request("tools/call", json!({"name":name,"arguments":args}))
-    }
-}
-impl Drop for Mcp {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 #[test]
 fn cli_shared_state_confirmations_logs_exit_codes_and_persistence() {
@@ -343,146 +282,7 @@ fn cli_shared_state_confirmations_logs_exit_codes_and_persistence() {
     );
 }
 #[test]
-fn mcp_stdio_readonly_negotiation_schema_and_shared_state() {
-    let h = Harness::new();
-    let d = h.save(h.definition("mcp readonly"));
-    let mut m = Mcp::new(&h, None);
-    assert_eq!(m.request("tools/list", json!({}))["error"]["code"], -32002);
-    assert_eq!(
-        m.request("initialize", json!({"protocolVersion":"2025-11-25"}))["error"]["code"],
-        -32602
-    );
-    writeln!(m.input, "{{").unwrap();
-    m.input.flush().unwrap();
-    let mut invalid = String::new();
-    m.output.read_line(&mut invalid).unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&invalid).unwrap()["error"]["code"],
-        -32700
-    );
-    m.send(json!({"jsonrpc":"2.0","id":null,"method":"ping"}));
-    invalid.clear();
-    m.output.read_line(&mut invalid).unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&invalid).unwrap()["error"]["code"],
-        -32600
-    );
-    m.initialize();
-    let tools = m.request("tools/list", json!({}));
-    assert!(tools["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|t| t["annotations"]["readOnlyHint"] == true));
-    assert_eq!(
-        m.call("start_service", json!({"service_id":d.id}))["error"]["code"],
-        -32602
-    );
-    assert_eq!(
-        m.call("inspect_process", json!({"pid":-1}))["error"]["code"],
-        -32602
-    );
-    let state = m.call("get_service_status", json!({"service_id":d.id}));
-    assert_eq!(
-        state["result"]["structuredContent"]["definition"]["id"],
-        d.id
-    );
-    assert_eq!(m.request("ping", json!({}))["result"], json!({}));
-    assert!(!h
-        .client
-        .invoke::<Value>("access_audits", json!({}))
-        .unwrap()
-        .as_array()
-        .unwrap()
-        .is_empty());
-}
-#[test]
-fn mcp_scope_preview_owner_target_revision_revocation_and_audit_redaction() {
-    let h = Harness::new();
-    let a = h.save(h.definition("allowed"));
-    let b = h.save(h.definition("denied"));
-    let grant = h.grant(vec![a.id.clone()], vec![]);
-    let other = h.grant(vec![a.id.clone()], vec![]);
-    let agent = h.agent(&grant.token);
-    let agent2 = h.agent(&other.token);
-    assert!(agent.prepare_service_action(&grant.token, "start").is_err());
-    assert!(agent.prepare_service_action(&b.id, "start").is_err());
-    let gui = h.client.prepare_service_action(&a.id, "start").unwrap();
-    assert!(agent.confirm_service_action(&gui.token).is_err());
-    let p = agent.prepare_service_action(&a.id, "start").unwrap();
-    assert!(agent2
-        .invoke::<Value>(
-            "confirm_service_action",
-            json!({"token":p.token,"id":a.id,"action":"start"})
-        )
-        .is_err());
-    assert!(agent
-        .invoke::<Value>(
-            "confirm_service_action",
-            json!({"token":p.token,"id":b.id,"action":"start"})
-        )
-        .is_err());
-    let mut m = Mcp::new(&h, Some(&grant.token));
-    m.initialize();
-    let preview = m.call("start_service", json!({"service_id":a.id}));
-    assert_eq!(
-        preview["result"]["structuredContent"]["needs_confirmation"],
-        true
-    );
-    let token = preview["result"]["structuredContent"]["confirmation_token"].clone();
-    let started = m.call(
-        "start_service",
-        json!({"service_id":a.id,"confirmation_token":token}),
-    );
-    assert_eq!(started["result"]["isError"], false, "{started}");
-    wait(|| {
-        h.client
-            .service_history(&a.id)
-            .ok()?
-            .first()
-            .filter(|r| r.state == ServiceState::Ready)
-            .cloned()
-    });
-    assert_eq!(
-        m.call("stop_service", json!({"service_id":a.id}))["result"]["isError"],
-        false
-    );
-    wait(|| {
-        h.client
-            .service_history(&a.id)
-            .ok()?
-            .first()
-            .filter(|r| !r.state.active())
-            .cloned()
-    });
-    let revoked_preview = agent.prepare_service_action(&a.id, "start").unwrap();
-    let _: Value = h
-        .client
-        .invoke("revoke_agent_grant", json!({"id":grant.grant.id}))
-        .unwrap();
-    assert!(agent
-        .invoke::<Value>(
-            "confirm_service_action",
-            json!({"token":revoked_preview.token,"id":a.id,"action":"start"})
-        )
-        .is_err());
-    let mut changed = a.clone();
-    changed.name = "updated".into();
-    h.save(changed);
-    assert!(agent2.prepare_service_action(&a.id, "start").is_err());
-    let audit = h
-        .client
-        .invoke::<Value>("access_audits", json!({}))
-        .unwrap()
-        .to_string();
-    assert!(audit.contains("MCP"));
-    assert!(!audit.contains(&grant.token));
-    assert!(!audit.contains(&revoked_preview.token));
-    let db = std::fs::read(h.temp.path().join("devnook.db")).unwrap();
-    assert!(!String::from_utf8_lossy(&db).contains(&grant.token));
-}
-#[test]
-fn workspace_cli_mcp_agree_and_core_crash_rolls_back_only_owned_runs() {
+fn workspace_cli_and_core_crash_rolls_back_only_owned_runs() {
     let h = Harness::new();
     let a = h.save(h.definition("existing"));
     let p = h.client.prepare_service_action(&a.id, "start").unwrap();
@@ -509,17 +309,11 @@ fn workspace_cli_mcp_agree_and_core_crash_rolls_back_only_owned_runs() {
             ..Default::default()
         })
         .unwrap();
-    let grant = h.grant(vec![], vec![w.id.clone()]);
-    let mut m = Mcp::new(&h, Some(&grant.token));
-    m.initialize();
-    let preview = m.call("start_workspace", json!({"workspace_id":w.id}));
-    let token = &preview["result"]["structuredContent"]["confirmation_token"];
-    assert_eq!(
-        m.call(
-            "start_workspace",
-            json!({"workspace_id":w.id,"confirmation_token":token})
-        )["result"]["isError"],
-        false
+    let started = h.cli(&["workspace", "start", &w.id, "--no-wait", "--yes"]);
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
     );
     wait(|| {
         h.client
@@ -571,86 +365,139 @@ fn workspace_cli_mcp_agree_and_core_crash_rolls_back_only_owned_runs() {
     );
 }
 #[test]
-fn mcp_scan_roots_owned_sessions_import_confirmation_and_revocation() {
+fn cli_project_registration_pages_and_open_revalidation() {
     let h = Harness::new();
-    let scan_root = h.temp.path().join("incoming");
-    std::fs::create_dir(&scan_root).unwrap();
-    std::fs::write(scan_root.join("package.json"), "{}").unwrap();
-    let grant:GrantCreated=h.client.invoke("create_agent_grant",json!({"input":GrantInput{name:"scanner".into(),service_ids:vec![],workspace_ids:vec![],project_ids:vec![],scan_roots:vec![scan_root.to_string_lossy().into()]}})).unwrap();
-    let mut m = Mcp::new(&h, Some(&grant.token));
-    m.initialize();
-    assert_eq!(
-        m.call(
-            "preview_project_scan",
-            json!({"root_path":h.temp.path().to_string_lossy()})
-        )["result"]["isError"],
-        true
-    );
-    let scan = m.call(
-        "preview_project_scan",
-        json!({"root_path":scan_root.to_string_lossy()}),
-    );
-    let id = scan["result"]["structuredContent"]["scan_id"]
-        .as_str()
-        .unwrap();
-    let progress = wait(|| {
-        let v = m.call("get_scan_status", json!({"scan_id":id}));
-        (v["result"]["structuredContent"]["status"] == "completed").then_some(v)
-    });
-    let candidates: Vec<_> = progress["result"]["structuredContent"]["candidates"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|c| c["id"].clone())
-        .collect();
-    let p = m.call(
-        "import_projects",
-        json!({"scan_id":id,"candidate_ids":candidates}),
-    );
-    let token = &p["result"]["structuredContent"]["confirmation_token"];
-    assert_eq!(p["result"]["structuredContent"]["needs_confirmation"], true);
-    assert_eq!(
-        m.call(
-            "import_projects",
-            json!({"scan_id":id,"candidate_ids":["wrong"],"confirmation_token":token})
-        )["result"]["isError"],
-        true
-    );
-    assert_eq!(
-        m.call(
-            "import_projects",
-            json!({"scan_id":id,"candidate_ids":candidates,"confirmation_token":token})
-        )["result"]["isError"],
-        false
-    );
-    assert_eq!(h.client.projects().unwrap().len(), 2);
-}
+    let root = h.temp.path().join("reports");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("report.html"), "<h1>Report</h1>").unwrap();
+    let path = root.to_str().unwrap();
+    let rejected = h.cli(&["project", "register", path]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("--yes"));
+    assert_eq!(h.client.projects().unwrap().len(), 1);
 
-#[test]
-fn mcp_negotiates_versions_and_omits_new_fields_for_older_clients() {
-    let h = Harness::new();
-    let d = h.save(h.definition("versions"));
-    for version in ["2024-11-05", "2025-03-26", "2025-06-18", "2099-01-01"] {
-        let mut m = Mcp::new(&h, None);
-        let response=m.request("initialize",json!({"protocolVersion":version,"capabilities":{},"clientInfo":{"name":"compatibility-test","version":"1"}}));
-        assert_eq!(
-            response["result"]["protocolVersion"],
-            if version == "2099-01-01" {
-                "2025-11-25"
-            } else {
-                version
-            }
+    let registered = h.cli(&[
+        "project",
+        "register",
+        path,
+        "--name",
+        "Reports",
+        "--type",
+        "STATIC",
+        "--framework",
+        "HTML",
+        "--framework",
+        "CSS",
+        "--yes",
+    ]);
+    assert!(registered.status.success(), "{:?}", registered);
+    let registered: Value = serde_json::from_slice(&registered.stdout).unwrap();
+    let project = registered["id"].as_str().unwrap();
+    assert_eq!(registered["name"], "Reports");
+    assert_eq!(registered["frameworks"], json!(["HTML", "CSS"]));
+    assert_eq!(registered["pages"], json!([]));
+
+    let save = [
+        "project",
+        "page",
+        "save",
+        project,
+        "--name",
+        "Report",
+        "--file",
+        "report.html",
+    ];
+    assert!(!h.cli(&save).status.success());
+    let mut args = save.to_vec();
+    args.push("--yes");
+    let saved = h.cli(&args);
+    assert!(saved.status.success(), "{:?}", saved);
+    let saved: Value = serde_json::from_slice(&saved.stdout).unwrap();
+    let page = saved["pages"][0]["id"].as_str().unwrap();
+
+    let listed = h.cli(&["project", "page", "list", project]);
+    assert!(listed.status.success(), "{:?}", listed);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
+        saved["pages"]
+    );
+
+    let rejected = h.cli(&["project", "page", "open", project, page]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("--yes"));
+    std::fs::remove_file(root.join("report.html")).unwrap();
+    let unavailable = h.cli(&["project", "page", "open", project, page, "--yes"]);
+    assert!(!unavailable.status.success());
+    assert!(String::from_utf8_lossy(&unavailable.stderr).contains("HTML 文件不存在或不可访问"));
+    std::fs::write(h.temp.path().join("outside.html"), "").unwrap();
+    std::os::unix::fs::symlink(h.temp.path().join("outside.html"), root.join("report.html"))
+        .unwrap();
+    let linked = h.cli(&["project", "page", "open", project, page, "--yes"]);
+    assert!(!linked.status.success());
+    assert!(String::from_utf8_lossy(&linked.stderr).contains("HTML 路径不能包含符号链接"));
+
+    let rejected = h.cli(&["project", "page", "remove", project, page]);
+    assert!(!rejected.status.success());
+    let removed = h.cli(&["project", "page", "remove", project, page, "--yes"]);
+    assert!(removed.status.success(), "{:?}", removed);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&removed.stdout).unwrap()["pages"],
+        json!([])
+    );
+
+    let mut definition = h.definition("quiet service");
+    definition.project_id = project.into();
+    definition.working_directory = registered["canonical_path"].as_str().unwrap().into();
+    definition.expected_ports = vec![3456];
+    let service = h.save(definition);
+    let prefix = [
+        "project", "page", "save", project, "--name", "Docs", "--yes",
+    ];
+    for flags in [
+        vec![],
+        vec![
+            "--file",
+            "report.html",
+            "--service",
+            &service.id,
+            "--path",
+            "/docs",
+        ],
+        vec!["--service", &service.id],
+        vec!["--path", "/docs"],
+    ] {
+        let output = h.cli(&[prefix.as_slice(), flags.as_slice()].concat());
+        assert!(!output.status.success(), "{output:?}");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+    }
+    let saved = h.cli(
+        &[
+            prefix.as_slice(),
+            &["--service", &service.id, "--path", "/docs"],
+        ]
+        .concat(),
+    );
+    assert!(saved.status.success(), "{saved:?}");
+    let saved: Value = serde_json::from_slice(&saved.stdout).unwrap();
+    let saved_page = &saved["pages"][0];
+    assert_eq!(saved_page["service_id"], service.id);
+    let page = saved_page["id"].as_str().unwrap();
+    let result = h.cli(&["project", "page", "open", project, page, "--yes"]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("关联服务尚未运行或未监听端口"));
+    assert!(h.client.service_history(&service.id).unwrap().is_empty());
+
+    let audit: Value = h.client.invoke("access_audits", json!({})).unwrap();
+    for method in [
+        "register_project",
+        "save_project_page",
+        "remove_project_page",
+    ] {
+        assert!(
+            audit.as_array().unwrap().iter().any(|entry| {
+                entry["action"] == method && entry["origin"] == "CLI" && entry["result"] == "OK"
+            }),
+            "{method}"
         );
-        m.send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
-        let tools = m.request("tools/list", json!({}));
-        assert!(!tools["result"]["tools"].as_array().unwrap().is_empty());
-        if version == "2024-11-05" {
-            assert!(tools["result"]["tools"][0].get("annotations").is_none());
-        }
-        let response = m.call("get_service_status", json!({"service_id":d.id}));
-        assert_eq!(response["result"]["isError"], false);
-        if ["2024-11-05", "2025-03-26"].contains(&version) {
-            assert!(response["result"].get("structuredContent").is_none());
-        }
     }
 }

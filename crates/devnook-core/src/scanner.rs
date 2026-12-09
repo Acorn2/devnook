@@ -3,7 +3,7 @@ mod manifests;
 mod purpose;
 mod walk;
 
-pub(crate) use manifests::uvicorn_entrypoint;
+pub(crate) use manifests::{pnpm_workspace_members, uvicorn_entrypoint};
 pub(crate) use purpose::{has_fastapi, node_script};
 
 use crate::model::{Candidate, ScanProgress};

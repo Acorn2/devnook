@@ -1,5 +1,26 @@
 # DevNook 实施记录
 
+## 轻量目录登记与项目快捷页面（2026-12-08）
+
+- 本地 CLI 与桌面扫描入口可显式登记无清单的目录。Core 核验绝对目录后按规范路径复用档案，保留已有偏好、组件、识别证据和快捷页面。登记只处理目录元数据。
+- 页面保存在现有项目 JSON 中。旧档案缺少 `pages` 时读取为空。项目资料编辑、重扫导入和重复登记均保留页面。SQLite `user_version` 仍为 3，Core UDS 仍为 v10。三个本地写 RPC 走原有串行授权与审计。MCP 项目查询可读取页面，登记、写入和打开保持本地权限。
+- `LOCAL_HTML` 在保存和打开时核验项目内相对路径、常规 HTML 文件和逐段符号链接。打开优先使用 macOS 默认 HTTP 浏览器的 Bundle ID。`SERVICE_PATH` 核验同项目未归档服务与路径，打开时重新比对实际监听地址、PID 和指纹，再拼接同源子路径。关联服务未监听时直接报错。两类打开操作均使用固定的系统命令参数。
+- 桌面三种项目视图和单项目服务页提供快捷入口，项目编辑弹窗可新增、编辑、打开与删除页面，支持在项目目录内选取 HTML 文件。新增控件使用现有主题变量和双语词典。`docs/PHASE-3.md` 记录 CLI 入口与返回格式。
+
+### 实际验证
+
+- 前端与格式化：`pnpm check`、`pnpm format:check`、`pnpm test:ui`（50 项全通过）、`pnpm build` 通过（Vite 提示主 JS chunk 超过 500 kB）。
+- Rust 检查与全量测试：`sh scripts/rust-local.sh cargo fmt --all -- --check`、`pnpm check:rust`、`pnpm build:cli`、`pnpm test` 全部通过（全工作区 127 passed、0 failed、5 个内部 fixture ignored）。
+- 覆盖范围：含 `devnook-core` 轻量目录登记、旧 v3 数据兼容、重扫/编辑/重复登记保留 `pages`、路径穿越与逐段符号链接拒绝、同项目未归档服务约束、旧 v10 Core 兼容回退提示、以及 `devnook-cli` CLI 端到端与 MCP 权限边界（修正了集成测试中 `list_projects` 的 `structuredContent.projects` 字段断言后通过）。
+- 未覆盖项：未重新打包或重启当前运行中的旧版 `.app`；桌面真机视觉布局、原生文件选择器交互和 macOS 默认浏览器实际拉起尚未手工验收。全部测试均使用隔离临时目录，宿主机旧 DevNook 进程、真实用户数据目录及 `target/latest/` 均未触碰。
+
+### 本机重新打包与安装（2026-12-08）
+
+- 以当前工作区构建 DevNook 0.1.10 Apple Silicon Release。DMG 输出至 `target/local-install/release/bundle/dmg/DevNook_0.1.10_aarch64.dmg`，共 5,028,209 字节。SHA-256 为 `a4afbb74cd6c714816bd8a260e62196be7b6855db6ca549e6b116dd7f837f579`。签名为本机 ad-hoc。已公开的双架构资产和站点发布清单保留原值。
+- `pnpm check`、前端与 Rust 格式检查、`pnpm test:ui`（50 项）、登记脚本测试（8 项）及 `cargo test --release --workspace --locked`（127 项通过、5 个内部 fixture 忽略）通过。DMG 镜像、SHA-256、只读挂载、Applications 链接及包内应用签名通过验证。包内 Core 在隔离目录完成 v10 握手、轻量目录登记、HTML 快捷页面保存与回读。
+- `/Applications/DevNook.app` 从 0.1.9 更新至本地构建。原生窗口显示后台已连接，实际打开扫描弹窗并核对「登记当前目录」按钮。原 GUI 正常退出，旧安装副本移入废纸篓。安装时先保留原 Core 和两个 `READY` 的托管实例。
+- 用户授权短暂停机后，经 Core 正常停止 `library` 和 `cli`，核对旧进程组退出后正常关闭旧 Core。重开 `/Applications/DevNook.app`，确认私有 UDS 由安装包内的新 Core 持有。两项服务按原配置版本重新取得启动确认，并由包内 runner 恢复为 `READY`。`library` 实际监听 `127.0.0.1:4318`。以只读方式确认新版 Core 从真实项目库返回 `pages` 字段。旧调试包经进程引用检查后移入废纸篓。
+
 ## Intel Mac 发行与有条件的后续计划（2026-11-14）
 
 用户确认本次补齐 Intel DMG 并验证；未来 Windows 等较大投入根据开源项目的实际采用、反馈和维护资源评估。
@@ -1635,3 +1656,111 @@ Phase 0–2 历史记录保留。当前范围与使用方法见 [PHASE-3.md](PHA
 - 两架构分别通过 116 项 `cargo test --release --workspace --locked` 测试，各有 5 个内部 fixture 按配置跳过。前端 48 项测试、TypeScript、Prettier、Rust 格式检查和中英文站点构建检查通过。
 - [GitHub Release v0.1.10](https://github.com/Acorn2/devnook/releases/tag/v0.1.10) 已公开。重新下载两份 DMG 和对应校验文件，核对实际字节数及 SHA-256，并逐项比对之前 10 个 Release 的 40 个资产。中英文 README 及站点发布清单登记了这次验证的下载地址。
 
+## DevNook 批量登记 Skill（2026-12-08）
+
+- 在 `skills/devnook-register/` 添加只读项目盘点工作流、CLI 与清单字段参考、零依赖 Node.js 执行脚本和测试。在 `docs/PHASE-3.md` 的 CLI 章节增加 Skill 入口。
+- 明确授权后可按依赖顺序保存项目、服务、启动方案与两类快捷页面。预览按现有对象身份显示新增和更新，应用后重新读取列表核验。尚无可复用 Keychain 值的变量名列入待办，实际值由用户在 GUI 填写。服务和启动方案的临时配置权限为 `0o600`，保存后清理。
+- 宿主机实际验证：`node --test skills/devnook-register/scripts/apply-registration.test.mjs` **8 项全通过（0 failed、0 skipped）**，覆盖全部静态安全校验及隔离 `--data-dir` 下连接真实 `./target/debug/devnook` 的预览无写入、依赖拓扑写入、回读核验与复跑幂等复用 ID/偏好。
+- Skill frontmatter 校验（`quick_validate.py`）、Prettier 检查、`git diff --check`、`pnpm check`、`pnpm format:check`、`pnpm test:ui`（50 项）、`pnpm build`（Vite 提示主 JS chunk 超过 500 kB）、`pnpm check:rust` 与 `pnpm build:cli` 全部通过；宿主机旧 DevNook 进程、真实用户数据目录及 `target/latest/` 未受影响。
+
+## 开源发现与应用内置 CLI（2026-12-08）
+
+- 独立 `devnook` 和桌面应用复用 `devnook_cli` 的解析与执行。桌面先分派 runner / Core 内部模式，明确的 CLI 调用在初始化 Tauri 前执行。应用包通过 `Info.plist` 声明布尔标记 `DevNookEmbeddedCLI`。
+- `devnook-register` 支持探测系统和用户「应用程序」目录。使用应用包候选前只读校验同包标记，显式路径与符号链接也经过校验。设置高级选项可复制 CLI 路径、GitHub 安装命令和当前界面语言的预览话术。中英文 README、官网与 Phase 3 指南同步说明轻量目录登记、快捷页面和 Skill 安装。
+- 宿主机全量验证：`pnpm check`、`pnpm format:check`、`pnpm test:ui`（50 项全通过）、`pnpm build`（Vite 提示主 JS chunk 超过 500 kB）、`pnpm site:build`、`pnpm site:check`（8 项发布测试、98 处本地链接与资源）、`node --test skills/devnook-register/scripts/apply-registration.test.mjs`（10 项全通过，含 `.app` 标记守卫与真实 CLI 隔离闭环）、Skill frontmatter 校验（`quick_validate.py`）、`cargo fmt --all -- --check`、`cargo check --workspace --locked`、`pnpm build:cli`、`pnpm test`（全工作区 128 passed、0 failed、5 个内部夹具 ignored）及 `git diff --check` 全部通过。
+- 隔离构建目录中完成 `pnpm tauri build --debug --no-bundle` 与 Debug `.app` 打包核验：实际包内 `Info.plist` 保留 Bundle ID、可执行文件、图标与 macOS 12.0 最低版本，且 `DevNookEmbeddedCLI` 为 `true`，包内 CLI 的帮助、版本、子命令与退出码均已与独立 CLI 对照。桌面设置页的原生视觉渲染与真实剪贴板复制交互尚未手工验收。
+- 核对发布清单和原始 PRD 无差异。构建和测试使用隔离路径，未操作旧 GUI / Core / runner、真实数据目录或 `target/latest/`。保留现有发布链接，未提交、推送或发布。
+
+### 本机安装与原生验证
+
+- 以当前工作区重新构建 Apple Silicon Release，沿用版本 0.1.10。DMG 写入固定本机目录 `target/local-install/release/bundle/dmg/DevNook_0.1.10_aarch64.dmg`，共 5,360,181 字节。SHA-256 为 `9f36271075e92c819257ac7c2e2cccc35ca8874818a0bfa95bc410b937e649cf`。已公开的两架构资产和发布清单保留原值。
+- 前端 50 项、登记脚本 10 项和 Release Rust 128 项通过，5 个内部夹具按配置忽略。DMG 通过只读挂载、签名、应用一致性、`DevNookEmbeddedCLI` 标记及 Applications 链接检查。使用镜像里的可执行文件验证 CLI 帮助与版本、目录登记、HTML 快捷页面保存与回读，以及只读 MCP 读取隔离数据。
+- 新包已安装至 `/Applications/DevNook.app`。按已授权范围正常停止并恢复 `library` 和 `cli`，新 Core 接管后两项均按原配置版本恢复 `READY`，`library` 实际监听 `127.0.0.1:4318`。从安装路径直接调用内置 CLI 成功读回两项服务。
+- 原生窗口显示后台已连接，已打开「设置 → 高级选项」，核对本机 CLI 路径、复制按钮和「AI 助手一键登记」卡片。剪贴板复制与 GitHub 安装命令由用户验证。设置页底部的静态版本文案仍显示 `v0.1.7`，安装包与内置 CLI 报告 `0.1.10`。
+
+### 设置页应用版本与本机重装（2026-12-08）
+
+- 设置页底部通过 Tauri `getVersion()` 读取应用版本，沿用 `v` 前缀。浏览器预览或版本读取失败时仅显示应用名称。类型检查、Prettier、前端 50 项测试和 Release 构建通过。
+- Apple Silicon DMG 仍输出至 `target/local-install/release/bundle/dmg/DevNook_0.1.10_aarch64.dmg`，共 5,360,224 字节，SHA-256 为 `7f6b2594c3504adc06730df950b148e992c254d8fdf373eea8320972c265f750`。签名、镜像完整性、只读挂载、Applications 链接及包内应用一致性校验通过。
+- 新包安装到 `/Applications/DevNook.app` 并启动新版 Core。`library` 和 `cli` 按原配置版本恢复 `READY`，复核 `library` 实际监听 `127.0.0.1:4318`。原生窗口打开设置并滚动到页底，核对显示 `v0.1.10`，与 `Info.plist` 和内置 CLI 一致。
+
+## macOS 工程工作台界面改版（2026-12-08）
+
+- 桌面统一为浅色近白与暗色深石墨，沿用主题语义变量、十六进制回退和 OKLCH。侧栏宽 208px，顶栏高 40px。项目区合并标题与统计，监听口径收进筛选旁的说明，三个项目视图共用中性技术标签和实际监听端口。
+- 端口仅取成功快照中的项目服务监听，过滤开发工具和用途未知的进程。重复的 IPv4 / IPv6 绑定合并显示，端口按数值排序，超过三个显示 `+N`，提示保留完整端口和独立进程数。成功空快照和读取失败显示各自的状态。
+- 实际验证通过 `pnpm format`、`pnpm format:check`、`pnpm check`、`pnpm test:ui`（50 项）和 `pnpm build`。本机使用缓存的 pnpm 10.33.2 和锁定的依赖版本。Vite 仍提示主 JS 分块超过 500 kB。
+- 使用隔离演示数据渲染生产构建。项目页在 760×560、1280×800 下覆盖中英、浅暗和三种视图，共 24 种组合，均无横向溢出。紧凑行实测约 52px / 48px，常规窗口完整显示 12 行。验证端口排序、去重、过滤、读取失败与空快照、搜索、批量分类入口、项目页面菜单、键盘焦点、触控及减少动态效果。服务管理、端口管理、启动方案、设置和扫描弹窗完成窄窗浅色与常规窗暗色的截图和交互验证。
+- 实测正文与画布对比度浅色 14.36:1、暗色 16.68:1。主按钮常态浅色 5.17:1、暗色 4.71:1，悬停为 6.70:1、5.31:1。菜单栏 WebView 内容在 340px 和 356px 视口下均为 340px，服务行与行内操作高 22px，验证了搜索和无横向溢出。原生外窗宽度参数为 356 逻辑单位，实际原生外窗未做本轮渲染验证。
+- 桌面应用图标更新为叠层缎带 N 方案（深石墨底板 + 冷银双立柱 + 悬浮工程蓝斜带），同步更新 `apps/desktop/public/devnook.svg` 与 `site/assets/devnook.svg`，通过 Tauri CLI 同源导出 `icon.icns`（283959 B）、`icon.png`（1024×1024 RGBA）及 `256x256.png`（256×256 RGBA），并人工核查导出图像渲染一致。
+
+## 登记后的启动建议去重（2026-12-08）
+
+- 工作区根目录的单包 pnpm 过滤命令与组件内脚本可识别为同一个启动入口。Core 依据静态 `pnpm-workspace.yaml` 成员声明与组件 `package.json` 提供包名和脚本，桌面在已保存服务出现后隐藏对应的扫描建议。不同包、不同脚本、根目录独立入口及无法静态判定的工作区过滤方式继续展示。
+- 已保存配置和外部监听各自使用原有列表行、状态与操作。去重不读取端口或进程归属，也不删除服务配置或执行命令。已有 Core 缺少工作区信息时仍兼容同目录去重。
+- `pnpm check`、`pnpm format:check`、`pnpm test:ui`（51 项）和 `pnpm build` 通过。`pnpm test:core` 112 项通过，5 项内部夹具按配置跳过。`pnpm build:cli` 和登记 Skill 的 10 项测试通过，含隔离数据目录的真实 CLI 登记。隔离界面复现配置登记前后，仅扫描建议退出列表，配置保持「未启动」，外部实例保持「正在监听」。外部监听消失后已登记配置仍去重，配置移除后扫描建议恢复。已查看 1280×800 中文浅色截图。
+- 本机 Apple Silicon Release 重打包通过。固定产物 `target/local-install/release/bundle/dmg/DevNook_0.1.10_aarch64.dmg` 为 5,782,626 字节，SHA-256 为 `cce323695f5a9c6662156d57a3cfe7688e0e51ce83673a087f38f06ea3450d86`。arm64、最低 macOS 12.0、Info.plist、ad-hoc 严格签名、镜像完整性、只读挂载、Applications 链接以及包内应用一致性均已核验。直接用镜像内可执行文件在隔离目录验证 Core 的工作区元数据和内置 CLI 回读未启动配置。旧本机打包副本核对无引用后移入废纸篓。当前安装版和后台仍在运行，`:8786` 仍由同一外部进程监听。
+
+### 本机 Core 切换与原生验收（2026-12-09）
+
+- 复跑 Core 退出与 runner 持续运行的隔离回归，通过。确认没有编排或服务处于启停过渡后，只向旧 Core 的正 PID 发出 SIGTERM。新版从本机 Release 包启动，约 0.14 秒后响应 v10。切换期间连续采样 15 次，`library`、`cli` 及外部 `:8786` 的进程微秒身份保持一致，三个端口均可连接。托管配置版本和运行 ID 一致，两个服务均为 `READY`。
+- 原生 DevNook 窗口连接新版 Core。重新进入 `city-fun-app` 服务页后，辅助功能树确认服务配置 1 条「Web 开发服务 · 未启动」，外部服务 1 条「./apps/web · :8786 · 正在监听」。重复的扫描建议已从列表隐藏。
+
+## 登记 Skill 检查启动依赖与端口（2026-12-09）
+
+- `devnook-register` 1.0.1 默认按独立服务整理清单。应用层 API 地址用于说明联调方式，只有需要 DevNook 编排并等待托管实例就绪时才填写 `dependencies`。更新已有服务时预览依赖变更。
+- 预览和保存结果增加 `startup_warnings`，从现有 CLI 读取监听与托管状态，提示端口占用、未就绪的托管依赖或监听读取失败。工作区按依赖展开检查，配置仍按用户确认的清单保存。
+- Skill frontmatter 校验、登记脚本 11 项测试及 `git diff --check` 通过。用实际 `city-fun-app` 配置只读预览，确认保留托管依赖时输出 Radar API 未就绪及 8786、8787 占用。预览复用外部 API 后仅保留 8786 端口占用提示。两次预览前后已保存配置的版本和更新时间一致。
+
+## 登记 Skill 限定单项目范围（2026-12-09）
+
+- `devnook-register` 1.0.2 每次盘点一个项目目录及其内部工作区组件。前端调用另一项目的 API 时，只登记当前项目内的服务、启动方案和页面，可在预览说明使用的 API 地址。
+- 保存前核对服务引用和依赖归属，拒绝跨项目的依赖、启动方案入口与页面引用。已有工作区只在原入口均属当前项目时更新，同名的其他项目工作区需使用本项目专属名称。
+- Skill frontmatter、12 项测试、Prettier 与 `git diff --check` 通过。按新版 Skill 只读预览了 `city-fun-app` 的 Web 服务、启动方案和首页，并核对引用 `city-fun-radar` 的服务 ID 会在写入前被拒绝。真实项目登记版本未变。
+
+## 设置页的登记话术（2026-12-09）
+
+- 更新设置页「可以这样对助手说」的中英文示例，明确只盘点当前项目、其他项目的 API 作为预览说明、确认后保存。展示与复制继续使用同一份翻译。
+- `pnpm check`、`pnpm test:ui`（51 项）、`pnpm build`、变更文件 Prettier 校验及 `git diff --check` 通过。生产前端构建在隔离预览中验证 1280×800 中文浅色和 760×560 英文暗色无横向溢出，复制按钮写入模拟剪贴板的文字与页面一致。
+
+### 本机重打包与安装验收（2026-12-09）
+
+- Apple Silicon Release 重新安装至 `/Applications/DevNook.app`，继续使用 0.1.10。固定 DMG 为 5,782,661 字节，SHA-256 为 `e91196272b4bcbacb9da1fd2be0d3bd3e58c5413686ccf915839236fa7cf02e1`。通过 ad-hoc 严格签名、arm64 / macOS 12.0、镜像完整性、只读挂载、Applications 链接和包内 CLI / 隔离 Core 校验。
+- 更新前复跑 Core 退出后 runner 持续运行的隔离测试。原安装包完整迁入回退位置，保留仍被 `library` 和 `cli` 的 runner 使用的旧可执行文件。仅切换旧后台 Core，新后台从安装路径启动。切换期间采样 25 次，托管服务保持原运行 ID 与 `READY`，4318、4371、8786、8787 均保持原监听进程。
+- 原生安装版已打开「设置 → 高级选项」，后台已连接，登记话术显示单项目范围。重新用本机 Codex 和 Antigravity 的全局 Skill 1.0.3 入口调用安装版 CLI，两边均通过单项目只读预览并拒绝跨项目引用。登记脚本 11 项测试通过。
+
+## 修复项目列表外层滚动（2026-12-09）
+
+- 将读屏器用的端口说明和紧凑视图的隐藏操作标签定位在各自卡片内，避免绝对定位元素越过列表滚动容器撑高整个页面。
+- 在隔离的 macOS WKWebView 中用 11 张收藏卡片复现外层多滚动 105 CSS px。修复后，在 1280×768 和 760×560 验证全部项目、收藏的卡片／紧凑／表格视图，以及设置页滚动后返回收藏。侧栏和顶部固定，滚动到底仍能看到最后一张卡片，设置页可正常滚动。
+- `pnpm check`、`pnpm test:ui`（51 项）、`pnpm build`、变更样式的 Prettier 校验与 `git diff --check` 通过。
+- 本机 Apple Silicon Release 重新打包并安装。应用签名、DMG 完整性和包内应用一致性校验通过。打开新版的原收藏列表并滚动到底，最后一排卡片完整可见，滚动条位于列表内。后台 Core 保持原 PID，`library` 和 `cli` 保持 `READY` 和原运行 ID，4318、4371、8786、8787 的监听进程均未切换。
+
+## 修复 Python.app 命令行服务停止误判（2026-12-09）
+
+- Core 对 python.org 安装在 `/Library/Frameworks` 下的解释器核对内核可执行路径、模块或脚本入口、项目归属和同 PID 的实际 TCP 监听。macOS AppKit 已登记的应用和其他应用包仍受保护。沿用现有的指纹复核、PID 确认和单 PID `SIGTERM` 流程。
+- 原规则下，隔离的 Python.app 服务能被发现，但在生成停止确认前收到桌面应用保护错误。修复后通过桌面端使用的 UDS 接口完成确认，实测进程收到 `SIGTERM` 后退出并释放监听。工作区 Rust 测试 131 项通过，5 个内部夹具按配置忽略。Rust 格式检查、`git diff --check` 和 `pnpm tauri build --debug --no-bundle` 通过。
+- 安装前用新版隔离 Core 核对实际 `wechat-mp-kit` 的 `127.0.0.1:8765` 可生成停止确认，同时拒绝运行中的 DevNook 桌面进程。预览操作期间监听 PID 保持原值。
+
+### 本机重打包、Core 切换与界面验收
+
+- Apple Silicon Release 安装至 `/Applications/DevNook.app`，沿用版本 0.1.10。固定 DMG 共 5,784,398 字节，SHA-256 为 `035f60bbebaa9a33a3c5aa33a790c4db34f5b71851d432c447683c6b4f6ec3f1`。通过 ad-hoc 严格签名、arm64 / macOS 12.0、DMG 完整性、包内应用一致性、Applications 链接和包内 Release Core 隔离回读检查。
+- 仅切换旧 Core，约 1.71 秒后新版 Core 响应 v10。切换期间采样 93 次，原有 3 个托管实例和 16 个服务监听进程身份保持一致。已替换的旧打包产物移入废纸篓，仍有 runner 引用的旧安装包保留。
+- 在原生服务页核对 `wechat-mp-kit` 的 PID `89097` 和 `:8765`。Core 审计确认 11:17:49 收到 GUI 停止确认并发送 `SIGTERM`，原进程已退出。11:17:58 界面另行启动已保存的托管配置，PID `27111` 就绪并接回 `:8765`。复核原有 3 个托管运行仍为 `READY` 且运行 ID 未变，其余 15 个服务监听及其进程身份保持一致。
+
+## 当前工作区本机重打包与安装（2026-12-09）
+
+- 将当前工作区的 Apple Silicon Release 安装到 `/Applications/DevNook.app`，版本号为 0.1.10。固定路径的 DMG 为 5,787,187 字节，SHA-256 为 `6fb557f329a6077ab15afbb20d9791fca48c62180390cc4fde2690a50f30c74e`。签名、arm64、最低 macOS 12.0、镜像完整性、包内应用一致性与隔离 Core／CLI 启动检查通过。
+- 前端 52 项测试和 Core 退出后 runner 继续运行的隔离回归通过。切换期间采样 139 次，新版 Core 约 3.01 秒后响应。切换前后的 4 个托管实例保持 `READY`，运行 ID 和 11 个服务监听的进程身份一致。原生窗口显示「后台已连接」和「AI 集成」入口。
+- 已替换且无引用的旧打包产物移入废纸篓。旧安装包保留在回退目录，供仍在运行的 runner 使用。
+
+### AI 集成更新后的本机安装（2026-12-09）
+
+- 当前工作区的 Apple Silicon Release 已安装到 `/Applications/DevNook.app`，版本为 0.1.10。固定路径的 DMG 为 5,747,714 字节，SHA-256 为 `006926394cdd38e509fbd3552a22e87a44a2216d3b9edee01a708059138bc708`。签名、镜像完整性、只读挂载、包内应用一致性和隔离 Core／CLI 启动检查通过。包内 CLI 帮助已反映 `mcp` 子命令移除。
+- 前端 51 项和工作区 Rust 125 项测试通过，5 个内部夹具按配置忽略。切换只重启 Core，63 次进程身份采样通过。安装前后 4 个托管实例保持 `READY`，11 个服务监听的进程身份一致。原生窗口已连接新版 Core，并打开「AI 集成」中的「AI 助手一键登记（Agent Skill）」。
+- 本轮替换且无进程引用的旧打包产物和旧安装包移入废纸篓。
+
+## v0.1.11 双架构发行候选
+
+- 汇总桌面工作台更新、项目快捷页面、Agent Skill、内置 CLI 和 Python.app 停止资格修复。同步 README、使用指南和官网的 CLI 与 Agent Skill 流程，并更新版本元数据。
+- macOS Apple Silicon 与 Intel 候选通过 Mach-O 与 Info.plist 架构及最低版本检查、ad-hoc 严格签名校验、DMG 校验和只读挂载。两份镜像均启动隔离 Core，通过包内 CLI 登记并读回临时项目。Intel 测试运行在 Apple Silicon 上的 Rosetta 环境。
+- 前端 51 项、Debug Rust 125 项、Agent Skill 11 项和站点发行状态测试 8 项通过。站点检查覆盖中英文页面和 98 处本地资源链接。移入废纸篓的缓存包括 15 个 `.DS_Store` 或 Python 字节码文件及约 2.4 GB 的 Rust Debug 增量缓存。

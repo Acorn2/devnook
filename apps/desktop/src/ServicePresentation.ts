@@ -30,6 +30,17 @@ const serviceLabels: Record<ServiceState, string> = {
 export const serviceStateLabel = (state?: ServiceState) =>
   t(state ? serviceLabels[state] : '未启动');
 
+function pnpmFilteredLaunch(definition: ServiceDefinition) {
+  if (definition.shell_mode || definition.executable?.split('/').pop() !== 'pnpm') return;
+  const [option, ...args] = definition.args;
+  let packageName;
+  if (option === '--filter' || option === '-F') packageName = args.shift();
+  else if (option?.startsWith('--filter=')) packageName = option.slice('--filter='.length);
+  if (!packageName) return;
+  if (args[0] === 'run') args.shift();
+  return { packageName, script: args.length === 1 ? args[0] : undefined };
+}
+
 export function pendingServiceDrafts(
   drafts: ServiceDraft[],
   services: ServiceView[],
@@ -37,12 +48,17 @@ export function pendingServiceDrafts(
 ) {
   const search = query.toLowerCase();
   return drafts.filter(
-    ({ definition, command }) =>
-      !services.some(
-        ({ definition: saved }) =>
-          saved.project_id === definition.project_id &&
-          saved.working_directory === definition.working_directory,
-      ) &&
+    ({ definition, command, workspace_launch }) =>
+      !services.some(({ definition: saved }) => {
+        if (saved.project_id !== definition.project_id) return false;
+        const target = pnpmFilteredLaunch(saved);
+        if (!target) return saved.working_directory === definition.working_directory;
+        return (
+          workspace_launch?.working_directory === saved.working_directory &&
+          target.packageName === workspace_launch.package_name &&
+          target.script === workspace_launch.script
+        );
+      }) &&
       [definition.name, command, definition.working_directory]
         .join(' ')
         .toLowerCase()
@@ -90,25 +106,107 @@ export function externalPortConflict(service: ServiceDefinition, choices: PortBi
   return choices.some((bindings) => bindings.some((b) => service.expected_ports.includes(b.port)));
 }
 
-export function serviceCliCommands(serviceId: string) {
-  const id = "'" + serviceId.replaceAll("'", "'\\''") + "'";
-  return ['status', 'logs', 'start', 'restart', 'stop']
-    .map((action) => `devnook service ${action} ${id}${action === 'logs' ? ' --limit 100' : ''}`)
-    .join('\n');
+export function serviceCommandSummary(
+  definition: Pick<ServiceDefinition, 'executable' | 'args' | 'shell_mode'>,
+) {
+  const prefix = definition.shell_mode ? '/bin/zsh -lc ' : '';
+  const args = definition.args.length
+    ? ' ' + definition.args.map((arg) => JSON.stringify(arg)).join(' ')
+    : '';
+  return `${prefix}${definition.executable}${args}`.trim();
 }
 
-export function serviceAgentInstructions(serviceId: string) {
-  return [
-    t('此服务已登记在 DevNook，后续通过已有配置管理。'),
-    `service_id: ${JSON.stringify(serviceId)}`,
-    t('优先使用已连接的 DevNook MCP；未接入时使用 CLI，先确认可执行文件路径。'),
-    t('先查询状态和日志；需要启停或重启时，按用户指令及现有预览、确认和授权规则执行。'),
-    t('不要重复执行旧终端启动命令、直接终止 PID，或因旧终端退出而自动拉起另一份服务。'),
-    t('任务结束不默认停止服务，尤其不要停止只是复用的既有运行。'),
-    t('配置或启动方式改变时，先提示核对 DevNook 配置。'),
-    serviceCliCommands(serviceId),
-    t('CLI 未加入 PATH 时，替换为已确认的绝对路径。非交互写操作仅在得到具体操作授权后使用 --yes。'),
-  ].join('\n');
+export function redactDiagnosticLogLine(line: string): string {
+  return line
+    .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/-]+=*/gi, '$1[REDACTED]')
+    .replace(/([a-z][a-z0-9+.-]*:\/\/[^:\s/@]+:)([^@\s/]+)(@)/gi, '$1[REDACTED]$3')
+    .replace(/\b([A-Za-z_][A-Za-z0-9_]*)=([^\s"'`]+)/g, (full, key: string) =>
+      isSensitiveEnvKey(key) ? `${key}=[REDACTED]` : full,
+    );
+}
+
+export function selectDiagnosticLogLines(
+  lines: string[],
+  maxLines = 25,
+): { lines: string[]; prioritizedStderr: boolean } {
+  if (!lines.length || maxLines <= 0) return { lines: [], prioritizedStderr: false };
+  const stderrLines = filterLogLines(lines, 'STDERR');
+  const prioritizedStderr = stderrLines.length > 0;
+  const source = prioritizedStderr ? stderrLines : lines;
+  return {
+    lines: source.slice(-maxLines).map((line) => redactDiagnosticLogLine(formatLogTimestamp(line))),
+    prioritizedStderr,
+  };
+}
+
+export interface ServiceFailurePromptInput {
+  definition: Pick<
+    ServiceDefinition,
+    'id' | 'name' | 'working_directory' | 'executable' | 'args' | 'shell_mode' | 'expected_ports'
+  >;
+  project?: ProjectIdentity;
+  run?: { error?: string | null; exit_code?: number | null } | null;
+  logLines?: string[];
+  maxLogLines?: number;
+}
+
+export function serviceFailureRepairPrompt({
+  definition,
+  project,
+  run,
+  logLines = [],
+  maxLogLines = 25,
+}: ServiceFailurePromptInput) {
+  const contextLines = [
+    project ? `project: ${project.name} (${project.canonical_path})` : '',
+    `service_name: ${definition.name}`,
+    `service_id: ${JSON.stringify(definition.id)}`,
+    `working_directory: ${definition.working_directory}`,
+    `command: ${serviceCommandSummary(definition)}`,
+    definition.expected_ports.length
+      ? `expected_ports: ${definition.expected_ports.join(', ')}`
+      : '',
+    run?.exit_code !== null && run?.exit_code !== undefined ? `exit_code: ${run.exit_code}` : '',
+    run?.error ? `error: ${t(run.error)}` : '',
+  ].filter(Boolean);
+
+  const selectedLogs = selectDiagnosticLogLines(logLines, maxLogLines);
+  const sections = [
+    t(
+      '用 devnook-register 排查并修复这个 DevNook 服务的启动配置（只更新已有服务，不要新建重复配置）：',
+    ),
+    contextLines.join('\n'),
+  ];
+
+  if (selectedLogs.lines.length) {
+    sections.push(
+      [
+        selectedLogs.prioritizedStderr
+          ? t('最近错误日志片段（已优先提取 stderr）：')
+          : t('最近运行日志片段：'),
+        '```text',
+        ...selectedLogs.lines,
+        '```',
+      ].join('\n'),
+    );
+  }
+
+  sections.push(
+    [
+      t(
+        '请先只读检查项目文件（如 package.json、pyproject.toml、Makefile、README 等）和上述日志，判断启动命令或工作目录问题；不要读取 .env，不要直接执行项目脚本或自动启动服务。',
+      ),
+      t(
+        '确认正确配置后，请复用上面的 service_id（{{0}}）通过 devnook-register（先 --dry-run 预览，经我确认后再 --apply）更新该已有服务配置，不要重复创建新服务。',
+        [definition.id],
+      ),
+      t(
+        '若尚未安装 devnook-register，可直接给出修改后的启动命令与工作目录建议，方便我在 DevNook 中手动修改。',
+      ),
+    ].join('\n'),
+  );
+
+  return sections.join('\n\n');
 }
 
 export function relativeServiceDirectory(directory: string, project?: ProjectIdentity) {

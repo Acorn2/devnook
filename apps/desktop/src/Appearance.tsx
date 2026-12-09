@@ -14,7 +14,7 @@ function applyAppearance(appearance: Appearance) {
   root.style.colorScheme = appearance;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', appearance === 'dark' ? '#101318' : '#f2f5fa');
+    ?.setAttribute('content', appearance === 'dark' ? '#0e1013' : '#f6f7f9');
   if (changed) {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => root.classList.remove('switching-appearance')),
@@ -75,13 +75,12 @@ export function AppearanceToggle({
   return (
     <button
       type="button"
-      className="appearance-toggle"
+      className="icon-button"
       aria-label={label}
       title={label}
       onClick={() => change(appearance === 'dark' ? 'light' : 'dark')}
     >
       {appearance === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-      <span>{appearance === 'dark' ? t('浅色') : t('暗色')}</span>
     </button>
   );
 }

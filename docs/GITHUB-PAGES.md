@@ -34,7 +34,7 @@ pnpm site:preview
 | `scripts/build-site.mjs`         | 生成两种语言的 HTML、静态资源与 sitemap      |
 | `.github/workflows/pages.yml`    | 静态构建、检查及 GitHub Pages 部署           |
 
-截图和实操短片均使用隔离演示数据，不包含用户真实项目或进程。短片和封面随静态站点构建，英文页额外提供 WebVTT 字幕；发布时请一并检查两种语言的 `#demos` 和视频资源。官网展示只读 MCP 配置样例，不连接本机 Core、扫描目录或执行服务命令。主题偏好独立保存在 `devnook.site.appearance`；不加载第三方字体或统计脚本。
+截图和实操短片均使用隔离演示数据，不包含用户真实项目或进程。短片和封面随静态站点构建，英文页额外提供 WebVTT 字幕；发布时请一并检查两种语言的 `#demos` 和视频资源。官网展示终端只读查询示例和 Agent Skill 使用说明。主题偏好独立保存在 `devnook.site.appearance`；不加载第三方字体或统计脚本。
 
 ## GitHub Pages 设置
 
@@ -63,7 +63,7 @@ DMG 应存放在 GitHub Releases。完成上传并核对公开文件后，按 [R
 
 网站部署完成后，可将 GitHub 仓库侧栏的 Website 设置为已验证可访问的 Pages 地址。Description 建议：
 
-> Local project and dev service manager for macOS. Discover projects, open editors, run services, and inspect ports and logs. Built with Tauri and Rust, with CLI and MCP support.
+> Local project and dev service manager for macOS. Discover projects, open editors, run services, and inspect ports and logs. Built with Tauri and Rust, with a local CLI and an Agent Skill.
 
 Topics 可按实际能力填写：
 

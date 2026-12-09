@@ -1,11 +1,16 @@
-//! GUI-only browser actions compose existing v10 read APIs. No new daemon RPC,
-//! service control, user-supplied URL, or MCP capability is introduced.
-use crate::{ipc::CoreClient, model::*, service_model::ServiceState};
+//! Local browser actions compose existing v10 read APIs and verified targets.
+use crate::{
+    ipc::CoreClient,
+    model::*,
+    project_pages::{join_service_page_url, open_local_html_in_browser, validate_local_html_path},
+    service_model::ServiceState,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     io::{Read, Write},
     net::{IpAddr, SocketAddr, TcpStream},
+    path::Path,
     process::Command,
     time::{Duration, Instant},
 };
@@ -302,12 +307,27 @@ fn localhost_alias(address: &BrowserAddress, ports: &[PortBinding]) -> Option<St
 
 impl CoreClient {
     fn browser_candidates(&self, target: &BrowserTarget) -> Result<Vec<BrowserAddress>, String> {
+        self.browser_candidates_for_project(target, None)
+    }
+
+    fn browser_candidates_for_project(
+        &self,
+        target: &BrowserTarget,
+        project_id: Option<&str>,
+    ) -> Result<Vec<BrowserAddress>, String> {
         if let BrowserTarget::Managed { service_id } = target {
             let view = self
                 .services()?
                 .into_iter()
                 .find(|s| s.definition.id == *service_id)
-                .ok_or("服务配置不存在")?;
+                .ok_or(if project_id.is_some() {
+                    "服务配置不存在或已归档"
+                } else {
+                    "服务配置不存在"
+                })?;
+            if project_id.is_some_and(|id| id != view.definition.project_id) {
+                return Err("关联服务必须属于当前项目".into());
+            }
             if !view.current_run.is_some_and(|run| {
                 matches!(
                     run.state,
@@ -442,15 +462,66 @@ impl CoreClient {
         }
         let current = self.browser_candidates(target)?;
         let current = checked_address(&current, address)?;
-        let status = Command::new("/usr/bin/open")
-            .arg(current.access_url.as_deref().unwrap_or(&current.url))
-            .status()
-            .map_err(|_| "无法打开默认浏览器，请检查系统默认浏览器设置")?;
-        if !status.success() {
-            return Err("默认浏览器未接受打开请求".into());
-        }
-        Ok(())
+        open_browser_url(current.access_url.as_deref().unwrap_or(&current.url))
     }
+
+    pub fn open_project_page(&self, project_id: &str, page_id: &str) -> Result<String, String> {
+        self.require_local_project_pages()?;
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|project| project.candidate.id == project_id)
+            .ok_or("项目记录不存在")?;
+        let page = project
+            .pages
+            .iter()
+            .find(|page| page.id == page_id)
+            .ok_or("项目快捷页面不存在")?;
+        match page.kind {
+            ProjectPageKind::LocalHtml => {
+                let (_, file) = validate_local_html_path(
+                    Path::new(&project.candidate.canonical_path),
+                    &page.relative_path,
+                )?;
+                open_local_html_in_browser(&file)?;
+                Ok(file.to_string_lossy().into_owned())
+            }
+            ProjectPageKind::ServicePath => {
+                let target = BrowserTarget::Managed {
+                    service_id: page.service_id.clone().ok_or("请选择本项目的服务")?,
+                };
+                let candidates = self.browser_candidates_for_project(&target, Some(project_id))?;
+                let no_listener = "关联服务尚未运行或未监听端口，请先启动服务";
+                // Candidates are already sorted HTTP first, then IPv4 first.
+                let selected = candidates.first().ok_or(no_listener)?;
+                let current = self.browser_candidates_for_project(&target, Some(project_id))?;
+                if current.is_empty() {
+                    return Err(no_listener.into());
+                }
+                let current = checked_address(&current, selected)?;
+                let url = join_service_page_url(
+                    current.access_url.as_deref().unwrap_or(&current.url),
+                    &page.relative_path,
+                )?;
+                open_browser_url(&url)?;
+                Ok(url)
+            }
+        }
+    }
+}
+
+fn open_browser_url(url: &str) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("浏览器快捷打开目前仅支持 macOS".into());
+    }
+    let status = Command::new("/usr/bin/open")
+        .arg(url)
+        .status()
+        .map_err(|_| "无法打开默认浏览器，请检查系统默认浏览器设置")?;
+    if !status.success() {
+        return Err("默认浏览器未接受打开请求".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -100,6 +100,61 @@ fn launch_suggestions_inherit_package_manager_and_refresh_without_registering_se
 }
 
 #[test]
+fn pnpm_workspace_launch_metadata_only_identifies_declared_packages() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path().join("workspace");
+    write(
+        &root,
+        "package.json",
+        r#"{"name":"workspace","packageManager":"pnpm@10.0.0","scripts":{"dev":"vite"}}"#,
+    );
+    write(
+        &root,
+        "pnpm-workspace.yaml",
+        "packages:\n  - apps/*\n  - '!apps/legacy'\n",
+    );
+    for (dir, name) in [
+        ("apps/web", "@app/web"),
+        ("apps/api", "@app/api"),
+        ("apps/legacy", "@app/legacy"),
+    ] {
+        write(
+            &root,
+            &format!("{dir}/package.json"),
+            &format!(r#"{{"name":"{name}","scripts":{{"dev":"vite"}}}}"#),
+        );
+    }
+    let core = Core::new(&temp.path().join("registry.db")).unwrap();
+    let progress = scan(&core, &root, 5);
+    let projects = core
+        .import_projects(&progress.id, vec![progress.candidates[0].id.clone()])
+        .unwrap();
+    let drafts = core.service_drafts(&projects[0].candidate.id).unwrap();
+    let web = drafts
+        .iter()
+        .find(|draft| draft.definition.name == "apps/web")
+        .unwrap();
+    let workspace = web.workspace_launch.as_ref().unwrap();
+    assert_eq!(
+        workspace.working_directory,
+        root.canonicalize().unwrap().to_str().unwrap()
+    );
+    assert_eq!(workspace.package_name, "@app/web");
+    assert_eq!(workspace.script, "dev");
+    assert!(drafts
+        .iter()
+        .any(|d| d.definition.name == "apps/api" && d.workspace_launch.is_some()));
+    assert!(drafts
+        .iter()
+        .any(|d| d.definition.name == "根目录启动" && d.workspace_launch.is_none()));
+    assert!(drafts
+        .iter()
+        .filter(|d| d.definition.name == "apps/legacy")
+        .all(|d| d.workspace_launch.is_none()));
+    assert!(core.services().unwrap().is_empty());
+}
+
+#[test]
 fn fastapi_module_and_vite_have_separate_drafts_even_after_saving_vite() {
     let temp = TempDir::new().unwrap();
     let project = temp.path().join("archive");

@@ -1,6 +1,9 @@
 //! Read-only launch suggestions. Drafts never register or execute a service.
 use crate::{
-    scanner::{has_fastapi, identify, plain_file, read_manifest, uvicorn_entrypoint},
+    scanner::{
+        has_fastapi, identify, plain_file, pnpm_workspace_members, read_manifest,
+        uvicorn_entrypoint,
+    },
     service_model::*,
     Core,
 };
@@ -23,6 +26,15 @@ pub struct ServiceDraft {
     pub source: String,
     #[serde(default)]
     pub independent_entrypoint: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_launch: Option<WorkspaceLaunch>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorkspaceLaunch {
+    pub working_directory: String,
+    pub package_name: String,
+    pub script: String,
 }
 
 /// A small command-line tokenizer, never a shell evaluator.
@@ -340,6 +352,43 @@ fn suggestion(path: &Path, root: &Path) -> Option<(CommandSpec, String)> {
     None
 }
 
+fn pnpm_workspace_launch(
+    root: &Path,
+    path: &Path,
+    command: &CommandSpec,
+) -> Option<WorkspaceLaunch> {
+    if command.executable != "pnpm" {
+        return None;
+    }
+    let [run, script] = command.args.as_slice() else {
+        return None;
+    };
+    if run != "run" {
+        return None;
+    }
+    let manifest: Value = serde_json::from_str(&read_manifest(&path.join("package.json"))?).ok()?;
+    let name = manifest.get("name")?.as_str()?;
+    // Only literal package names can stand in for an identified component.
+    let valid_part = |part: &str| {
+        !part.is_empty()
+            && part.as_bytes()[0].is_ascii_alphanumeric()
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    let valid_name = match name.strip_prefix('@') {
+        Some(scoped) => scoped
+            .split_once('/')
+            .is_some_and(|(scope, package)| valid_part(scope) && valid_part(package)),
+        None => valid_part(name),
+    };
+    valid_name.then(|| WorkspaceLaunch {
+        working_directory: root.to_string_lossy().into_owned(),
+        package_name: name.into(),
+        script: script.clone(),
+    })
+}
+
 impl Core {
     pub fn service_drafts(&self, project_id: &str) -> Result<Vec<ServiceDraft>, String> {
         let project = self
@@ -360,10 +409,11 @@ impl Core {
                 .iter()
                 .map(|c| c.canonical_path.clone()),
         );
+        let workspace_members = pnpm_workspace_members(root, paths.iter().map(String::as_str));
         let mut seen = HashSet::new();
         let mut drafts = Vec::new();
-        for text in paths {
-            if !seen.insert(text.clone()) {
+        for text in &paths {
+            if !seen.insert(text) {
                 continue;
             }
             let path = Path::new(&text);
@@ -426,7 +476,7 @@ impl Core {
                     .map(|c| c.0.args.clone())
                     .unwrap_or_default(),
                 shell_mode: false,
-                working_directory: text,
+                working_directory: text.clone(),
                 environment: BTreeMap::new(),
                 secret_keys: vec![],
                 expected_ports: port.into_iter().collect(),
@@ -446,6 +496,13 @@ impl Core {
                 updated_at: 0,
             };
             drafts.push(ServiceDraft {
+                workspace_launch: if workspace_members.contains(text.as_str()) {
+                    command
+                        .as_ref()
+                        .and_then(|(spec, _)| pnpm_workspace_launch(root, path, spec))
+                } else {
+                    None
+                },
                 definition,
                 command: command
                     .as_ref()

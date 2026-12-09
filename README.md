@@ -23,7 +23,7 @@
   <a href="#核心功能">能做什么</a> ·
   <a href="#实操演示">实操演示</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#cli-与-ai-助手">CLI / MCP</a> ·
+  <a href="#cli-与-ai-助手">CLI / Agent Skill</a> ·
   <a href="#文档">文档</a> ·
   <a href="#后续方向">后续方向</a> ·
   <a href="LICENSE">MIT License</a>
@@ -52,6 +52,8 @@
 
 选择代码目录，核对扫描候选、内部服务与共享组件，再勾选导入。同一仓库中的前后端可以保留在一个项目里，独立仓库也能单独选择。
 
+- 只有脚本或 HTML、缺少工程清单的轻量目录，也可以在「扫描项目」里显式登记。
+- 项目的「快捷页面」可以打开本地 HTML 报告，或访问已登记服务的子路径，例如 `/docs`。
 - 按名称、路径、技术栈、分类与服务监听状态查找项目，支持收藏与批量分类。
 - 紧凑列表、卡片和表格随时切换，分类分组可折叠，展示偏好在本机记住。
 - 用已安装的 VS Code、Cursor、JetBrains 等编辑器 / IDE 打开工程；可设置全局或项目默认应用，也可打开 Finder / Terminal。
@@ -96,7 +98,7 @@
 
 由终端或 IDE 启动的服务会独立标为外部。你可以核验身份后正常停止，或复用已保存的配置，单独确认切换为 DevNook 托管；需要新配置时再显式创建。未运行过的配置显示“未启动”，普通启动不会关闭外部实例。旧环境、历史日志与 IDE 调试会话不会迁移。
 
-服务详情提供“让 AI 继续管理此服务”，可复制当前服务的 CLI 命令和 Codex / IDE 交接说明，或进入既有 MCP 接入设置。托管后你和 AI 仍可共用配置；复制指引不会执行命令、创建授权或修改客户端配置。
+托管后的服务可通过桌面或本机 CLI 查看与启停。将外部服务切换为托管后，可通知原 Codex / IDE 会话使用已保存的配置，避免再次启动旧命令。
 
 ### 从端口定位进程与项目
 
@@ -130,9 +132,9 @@ TCP IPv4 / IPv6 与多地址会合并展示，托管服务和外部监听保持�
 
 ### 终端、AI 助手与展示偏好
 
-CLI 与可选的 MCP 接入共用桌面的本机后台、项目库、服务配置与运行记录。可在终端查询，或让编程助手读取状态和日志；MCP 默认只读，服务控制另需范围授权与对应确认。接入方式见下方 [CLI 与 AI 助手](#cli-与-ai-助手)。
+CLI 与桌面共用本机后台、项目库、服务配置和运行记录。「AI 集成」中的 Agent Skill 可盘点本地项目并在确认后登记服务与页面。[CLI 与 AI 助手](#cli-与-ai-助手)
 
-桌面支持**浅色 / 暗色**和**简体中文 / English**。首次启动按系统首选语言选择：中文使用中文，其余语言使用英文；在“设置 → 界面语言”中可随时切换并记住手动选择。日常桌面使用无需配置 MCP。
+桌面支持**浅色 / 暗色**和**简体中文 / English**。首次启动按系统首选语言选择：中文使用中文，其余语言使用英文；在“设置 → 界面语言”中可随时切换并记住手动选择。
 
 <details>
 <summary>项目识别范围与扫描限制</summary>
@@ -192,6 +194,8 @@ pnpm tauri dev
 
 CLI 与桌面共享本机后台、配置和运行记录，适合终端查询与脚本集成。
 
+支持内置 CLI 的新版 macOS 应用可直接运行 `/Applications/DevNook.app/Contents/MacOS/devnook-desktop --help`。如果安装在其他位置，请替换为应用包内可执行文件的绝对路径。也可从源码构建独立的 `devnook`：
+
 ```sh
 pnpm build:cli
 ./target/debug/devnook --help
@@ -203,24 +207,17 @@ pnpm build:cli
 
 CLI 还提供服务日志、启停、重启和启动方案管理，支持全局 `--json` 输出。会改变运行状态的操作遵循预览和确认流程；具体命令见 [CLI 使用说明](docs/PHASE-3.md#cli)。
 
-### MCP（可选）
+### Agent Skill：让 AI 一键登记项目、服务与 HTML
 
-通过 stdio MCP，AI 编程助手可以查询项目、服务、端口和日志。桌面中的入口位于“设置 → 高级选项 → AI 助手接入”。
+用 AI 搭建的 Python 后端、Vue 前端和独立 HTML 报告可能散落在同一目录。 [`devnook-register`](skills/devnook-register/SKILL.md) 能结合 README、应用入口和路由整理各自的启动配置与页面入口，也能显式登记扫描未识别的目录。
 
-将下面的可执行文件路径替换为本机 CLI 的绝对路径，并按所用 MCP 客户端的配置格式填写：
+从 GitHub 克隆或下载本仓库，将整个 `skills/devnook-register` 目录复制到客户端的 Skill 目录。Codex 可使用 `~/.agents/skills/`，也可使用已配置的 `~/.codex/skills/`。Antigravity 等客户端请选择其 Skill 目录。登记脚本需要 Node.js 20+，可使用新版应用的内置 CLI 或源码构建的独立 CLI。 [安装和 CLI 探测说明](skills/devnook-register/references/cli-and-schema.md)
 
-```json
-{
-  "mcpServers": {
-    "devnook": {
-      "command": "/absolute/path/to/devnook",
-      "args": ["mcp", "serve"]
-    }
-  }
-}
-```
+打开项目后对助手说：
 
-默认接入只提供查询。服务控制需要额外创建范围授权，并遵循对应的确认流程；MCP 不开放任意 Shell、服务配置写入、外部进程终止或强制停止。配置与权限说明见 [MCP 接入指南](docs/PHASE-3.md#mcp-接入)。
+> 用 devnook-register 把当前项目的前端、后端服务和 HTML 页面登记到 DevNook。先给我看登记预览，确认后再保存。
+
+Skill 只读盘点，跳过 `.env` 和凭据文件。确认后保存配置和页面入口，不执行项目代码，也不自动启停服务。
 
 ## 数据与进程控制
 
@@ -278,7 +275,7 @@ apps/
   desktop/
     src/              React + TypeScript 界面
     src-tauri/        Tauri 原生适配层
-  cli/                CLI 与 stdio MCP
+  cli/                独立 CLI 与桌面内置 CLI
 crates/
   devnook-core/       扫描、存储、进程、服务与依赖编排
 site/                 中英文静态官网
@@ -296,7 +293,7 @@ docs/                 使用说明、设计与开发记录
 | ------------------------------------------------------------------------- | ---------------------------------------------- |
 | [使用指南](docs/USAGE.md)                                                 | 项目扫描、应用选择、服务操作、外观、语言与升级 |
 | [服务托管](docs/PHASE-2.md)                                               | 生命周期、就绪检查、日志与进程身份             |
-| [启动方案、CLI 与 MCP](docs/PHASE-3.md)                                   | 依赖编排、命令行、AI 接入与授权                |
+| [启动方案、CLI 与 Agent Skill](docs/PHASE-3.md)                                   | 依赖编排、命令行与项目登记                |
 | [扫描设计](docs/scanner-features-plan.md)                                 | 工程清单、模块声明与扫描限制                   |
 | [服务识别边界](docs/service-eligibility-plan.md)                          | 服务、开发服务器与客户端的区分                 |
 | [架构](ARCHITECTURE.md) · [技术栈](TECH-STACK.md) · [界面设计](DESIGN.md) | 工程结构与设计约定                             |

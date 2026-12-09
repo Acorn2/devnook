@@ -1,4 +1,4 @@
-use crate::model::{now, Candidate, Project, ProjectEdit, Settings};
+use crate::model::{now, Candidate, Project, ProjectEdit, ProjectPage, Settings};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 use uuid::Uuid;
@@ -132,6 +132,7 @@ pub fn import(
             category: String::new(),
             created_at: now(),
             updated_at: now(),
+            pages: Vec::new(),
         };
         tx.execute(
             "INSERT OR IGNORE INTO projects(id,canonical_path,payload) VALUES (?1,?2,?3)",
@@ -147,28 +148,115 @@ pub fn import(
     list(db)
 }
 
+pub fn project(db: &Connection, id: &str) -> Result<Project, String> {
+    db.query_row("SELECT payload FROM projects WHERE id=?1", [id], |row| {
+        row.get::<_, String>(0)
+    })
+    .optional()
+    .map_err(|e| e.to_string())?
+    .map(|payload| serde_json::from_str(&payload).map_err(|e| format!("项目档案损坏：{e}")))
+    .transpose()?
+    .ok_or_else(|| "项目记录不存在".into())
+}
+
+fn update_project(db: &Connection, project: &Project) -> Result<(), String> {
+    db.execute(
+        "UPDATE projects SET payload=?1 WHERE id=?2",
+        params![
+            serde_json::to_string(project).map_err(|e| e.to_string())?,
+            project.candidate.id
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn upsert_registered_project(
+    db: &Connection,
+    mut candidate: Candidate,
+    name: Option<String>,
+    category: Option<String>,
+    project_type: Option<String>,
+    frameworks: Option<Vec<String>>,
+    settings: &Settings,
+) -> Result<Project, String> {
+    let existing = db
+        .query_row(
+            "SELECT payload FROM projects WHERE canonical_path=?1",
+            [&candidate.canonical_path],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let timestamp = now();
+    let mut project = if let Some(payload) = &existing {
+        serde_json::from_str(payload).map_err(|e| format!("项目档案损坏：{e}"))?
+    } else {
+        candidate.id = Uuid::new_v4().to_string();
+        candidate.imported = true;
+        Project {
+            candidate,
+            default_ide: settings.default_ide.clone(),
+            is_favorite: false,
+            category: String::new(),
+            created_at: timestamp,
+            updated_at: timestamp,
+            pages: Vec::new(),
+        }
+    };
+    if let Some(name) = name.filter(|value| !value.is_empty()) {
+        project.candidate.name = name;
+    }
+    if let Some(category) = category.filter(|value| !value.is_empty()) {
+        project.category = category;
+    }
+    if let Some(project_type) = project_type.filter(|value| !value.is_empty()) {
+        project.candidate.project_type = project_type;
+    }
+    if let Some(frameworks) = frameworks.filter(|values| !values.is_empty()) {
+        project.candidate.frameworks = frameworks;
+    }
+    project.updated_at = timestamp;
+    if existing.is_some() {
+        update_project(db, &project)?;
+    } else {
+        db.execute(
+            "INSERT INTO projects(id,canonical_path,payload) VALUES (?1,?2,?3)",
+            params![
+                project.candidate.id,
+                project.candidate.canonical_path,
+                serde_json::to_string(&project).map_err(|e| e.to_string())?
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(project)
+}
+
+pub fn save_project_pages(
+    db: &Connection,
+    project_id: &str,
+    pages: Vec<ProjectPage>,
+) -> Result<Project, String> {
+    let mut project = project(db, project_id)?;
+    project.pages = pages;
+    project.updated_at = now();
+    update_project(db, &project)?;
+    Ok(project)
+}
+
 pub fn edit(db: &Connection, edit: ProjectEdit) -> Result<Vec<Project>, String> {
     if edit.name.trim().is_empty() || edit.name.len() > 160 || edit.category.len() > 80 {
         return Err("项目名称或分类长度不合法".into());
     }
     validate_ide(&edit.default_ide)?;
-    let mut project = list(db)?
-        .into_iter()
-        .find(|p| p.candidate.id == edit.id)
-        .ok_or("项目记录不存在")?;
+    let mut project = project(db, &edit.id)?;
     project.candidate.name = edit.name.trim().into();
     project.default_ide = edit.default_ide;
     project.category = edit.category.trim().into();
     project.is_favorite = edit.is_favorite;
     project.updated_at = now();
-    db.execute(
-        "UPDATE projects SET payload=?1 WHERE id=?2",
-        params![
-            serde_json::to_string(&project).map_err(|e| e.to_string())?,
-            edit.id
-        ],
-    )
-    .map_err(|e| e.to_string())?;
+    update_project(db, &project)?;
     list(db)
 }
 
