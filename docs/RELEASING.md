@@ -21,7 +21,7 @@ Apple Silicon 本机默认构建的固定输出：
 
 ```text
 target/release/bundle/macos/DevNook.app
-target/release/bundle/dmg/DevNook_0.1.10_aarch64.dmg
+target/release/bundle/dmg/DevNook_0.1.11_aarch64.dmg
 target/release/bundle/dmg/SHA256SUMS
 ```
 
@@ -38,14 +38,14 @@ APPLE_SIGNING_IDENTITY=- CI=true pnpm tauri bundle --target x86_64-apple-darwin 
 node scripts/record-release.mjs --target x86_64-apple-darwin
 ```
 
-固定输出为 `target/x86_64-apple-darwin/release/bundle/` 下的 `macos/DevNook.app`、`dmg/DevNook_0.1.10_x64.dmg` 与 `dmg/SHA256SUMS-x86_64`。Rust target / 清单架构使用 `x86_64`，DMG 文件名沿用 Tauri 的 `x64`。显式 `--target aarch64-apple-darwin` 同样使用独立 target 目录；不指定 target 则从本机架构和默认 `target/release/` 登记。
+固定输出为 `target/x86_64-apple-darwin/release/bundle/` 下的 `macos/DevNook.app`、`dmg/DevNook_0.1.11_x64.dmg` 与 `dmg/SHA256SUMS-x86_64`。Rust target / 清单架构使用 `x86_64`，DMG 文件名沿用 Tauri 的 `x64`。显式 `--target aarch64-apple-darwin` 同样使用独立 target 目录；不指定 target 则从本机架构和默认 `target/release/` 登记。
 
 ## 校验
 
 ```sh
 sh scripts/rust-local.sh cargo test --release --workspace --locked
 codesign --verify --strict --deep target/release/bundle/macos/DevNook.app
-hdiutil verify target/release/bundle/dmg/DevNook_0.1.10_aarch64.dmg
+hdiutil verify target/release/bundle/dmg/DevNook_0.1.11_aarch64.dmg
 cd target/release/bundle/dmg
 shasum -a 256 -c SHA256SUMS
 ```
@@ -214,4 +214,15 @@ Apple Silicon 和 Intel 的 DMG 与校验文件均已从 GitHub Releases 重新�
 | Intel Mac | 16,608,797 | 5,466,167 | `a93ba3e9903e6655b70479f9093b50de2200320fd198971e5b42d3d92c1a9fc4` |
 
 两份 DMG 与各自的校验文件已从 GitHub 公开地址重新下载核对。双架构各通过 116 项 Release workspace 测试，5 个内部 fixture 按配置跳过，另有 48 项前端测试通过。包内 Core 在隔离目录验证启停，Intel 包通过 Rosetta 检查。
+
+## v0.1.11 工作台与项目登记
+
+[v0.1.11](https://github.com/Acorn2/devnook/releases/tag/v0.1.11) 对应源码 `aa31f2244642a4f5db12d9a71d700b3d64aacfd5`。本版包括项目快捷页面、Agent Skill、内置 CLI 和 Python.app 外部服务停止修复。中英文更新说明见 [v0.1.11.md](releases/v0.1.11.md)。两个安装包支持 macOS 12+，采用 ad-hoc 签名，尚未公证。
+
+| 架构 | 应用字节 | DMG 字节 | SHA-256 |
+| --- | ---: | ---: | --- |
+| Apple Silicon | 16,514,782 | 5,747,940 | `46366618cb3d3373863ea8df1177449bdb441788837f10bc5aec5ff8603b3bff` |
+| Intel Mac | 17,819,262 | 6,321,015 | `afe785b42196b24466773092e0607dc65075a4ca94b78d1b91b7be5c4e2ac4cc` |
+
+四份公开资产均重新下载并核对。两种架构各通过 125 项 Release Rust 测试，5 个内部夹具按配置忽略。Intel 包在 Apple Silicon 上通过 Rosetta 验证隔离 Core 和内置 CLI。另有 51 项前端测试和 11 项登记 Skill 测试通过。
 

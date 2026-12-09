@@ -1764,3 +1764,4 @@ Phase 0–2 历史记录保留。当前范围与使用方法见 [PHASE-3.md](PHA
 - 汇总桌面工作台更新、项目快捷页面、Agent Skill、内置 CLI 和 Python.app 停止资格修复。同步 README、使用指南和官网的 CLI 与 Agent Skill 流程，并更新版本元数据。
 - macOS Apple Silicon 与 Intel 候选通过 Mach-O 与 Info.plist 架构及最低版本检查、ad-hoc 严格签名校验、DMG 校验和只读挂载。两份镜像均启动隔离 Core，通过包内 CLI 登记并读回临时项目。Intel 测试运行在 Apple Silicon 上的 Rosetta 环境。
 - 前端 51 项、Debug Rust 125 项、Agent Skill 11 项和站点发行状态测试 8 项通过。站点检查覆盖中英文页面和 98 处本地资源链接。移入废纸篓的缓存包括 15 个 `.DS_Store` 或 Python 字节码文件及约 2.4 GB 的 Rust Debug 增量缓存。
+- 两个架构各通过 125 项 Release Rust 测试，5 个内部夹具按配置忽略。`v0.1.11` 标签对应 `aa31f22`。两个 DMG 和各自的校验文件均已公开，重新下载后逐一核对大小与 SHA-256，并登记至中英文 README 和官网清单。无进程引用的旧包和验证下载副本移入废纸篓。 [GitHub Release v0.1.11](https://github.com/Acorn2/devnook/releases/tag/v0.1.11)
