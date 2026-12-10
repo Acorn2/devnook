@@ -13,9 +13,11 @@ import {
 } from 'lucide-react';
 import { call } from './api';
 import { Modal } from './components';
+import { serviceChoiceLabels, serviceIsActive, workspaceStopLabel } from './ServicePresentation';
 import { ServiceBadge } from './ServicesPage';
 import RunLogPanel from './RunLogPanel';
 import type {
+  Project,
   ServiceDefinition,
   ServiceView,
   WorkspaceGroup,
@@ -104,10 +106,12 @@ function FailureDetails({
 }
 
 export default function WorkspacesPage({
+  projects,
   disabled,
   report,
   notify,
 }: {
+  projects: Project[];
   disabled: boolean;
   report: (e: unknown) => void;
   notify: (text: string) => void;
@@ -154,17 +158,24 @@ export default function WorkspacesPage({
       clearInterval(timer);
     };
   }, [refresh, report]);
+  const labels = serviceChoiceLabels(services, projects);
   const group = groups.find((g) => g.id === selected);
   const history = runs.filter((run) => run.workspace_id === selected);
   const current = history[0];
   const active =
     current && (busyState(current.state) || ['READY', 'ROLLBACK_FAILED'].includes(current.state));
+  const stopLabel = workspaceStopLabel(current);
   const operate = async (action: string) => {
     setBusy(true);
     try {
-      setPreview(
-        await call<WorkspacePreview>('prepare_workspace_action', { id: selected, action }),
-      );
+      const prepared = await call<WorkspacePreview>('prepare_workspace_action', {
+        id: selected,
+        action,
+      });
+      if (action === 'stop' && prepared.previous_run_id !== current?.id) {
+        throw new Error(t('工作区运行已改变，请重新预览'));
+      }
+      setPreview(prepared);
     } catch (e) {
       report(e);
     } finally {
@@ -238,11 +249,11 @@ export default function WorkspacesPage({
                 </button>
                 <button
                   className="button secondary"
-                  disabled={busy || disabled || !active || !!current?.cancel_requested}
+                  disabled={busy || disabled || !stopLabel}
                   onClick={() => void operate('stop')}
                 >
                   <Square size={15} />
-                  {busyState(current?.state) ? t('取消并回滚') : t('停止本次运行')}
+                  {stopLabel ?? t('停止本次运行')}
                 </button>
                 <button
                   className="button secondary"
@@ -261,7 +272,7 @@ export default function WorkspacesPage({
                   {t('移除')}
                 </button>
               </div>
-              {current?.error && (
+              {current?.error && current.state !== 'STOPPED' && (
                 <div className="service-warning" role="alert">
                   <FailureDetails run={current} openLog={setLogTarget} />
                 </div>
@@ -285,7 +296,7 @@ export default function WorkspacesPage({
                     <li key={saved.definition.id}>
                       <span className="chain-number">{index + 1}</span>
                       <div>
-                        <strong>{saved.definition.name}</strong>
+                        <strong>{labels.get(saved.definition.id) || saved.definition.name}</strong>
                         <p>
                           {saved.definition.dependencies.length} {t('个依赖 ·')}{' '}
                           {saved.definition.readiness.kind} ·{' '}
@@ -364,6 +375,7 @@ export default function WorkspacesPage({
       )}
       {editing && (
         <WorkspaceEditor
+          labels={labels}
           initial={editing}
           services={services}
           close={() => setEditing(null)}
@@ -393,12 +405,14 @@ export default function WorkspacesPage({
               {preview.plan.map((s) => (
                 <li key={s.definition.id}>
                   <div>
-                    <strong>{s.definition.name}</strong>
+                    <strong>{labels.get(s.definition.id) || s.definition.name}</strong>
                     <p>
                       {preview.action === 'stop'
-                        ? s.current_run && preview.owned_run_ids.includes(s.current_run.id)
-                          ? t('停止本次创建的运行')
-                          : t('保留：既有运行或后续重启')
+                        ? !serviceIsActive(s.current_run?.state)
+                          ? t('没有需要停止的活动实例')
+                          : s.current_run && preview.owned_run_ids.includes(s.current_run.id)
+                            ? t('停止本次创建的运行')
+                            : t('保留：既有运行或后续重启')
                         : s.current_run?.state === 'READY'
                           ? t('当前已就绪，可复用')
                           : t('检查后启动或等待就绪')}{' '}
@@ -441,6 +455,7 @@ export default function WorkspacesPage({
                   notify(t('操作已提交，正在执行'));
                   await refresh();
                 } catch (e) {
+                  setPreview(null);
                   report(e);
                 } finally {
                   setBusy(false);
@@ -492,11 +507,13 @@ export default function WorkspacesPage({
   );
 }
 function WorkspaceEditor({
+  labels,
   initial,
   services,
   close,
   saved,
 }: {
+  labels: Map<string, string>;
   initial: WorkspaceGroup;
   services: ServiceView[];
   close: () => void;
@@ -564,7 +581,7 @@ function WorkspaceEditor({
                     })
                   }
                 />
-                {s.name}
+                {labels.get(s.id)}
               </label>
             ))}
             {!services.length && <p>{t('请先在服务管理中添加服务。')}</p>}
@@ -572,7 +589,7 @@ function WorkspaceEditor({
           <ol className="workspace-order">
             {edit.service_ids.map((id, i) => (
               <li key={id}>
-                <span>{services.find((s) => s.definition.id === id)?.definition.name}</span>
+                <span>{labels.get(id)}</span>
                 <button
                   type="button"
                   className="icon-button"

@@ -392,11 +392,13 @@ fn run(cli: Cli) -> Result<(), String> {
                     serde_json::to_value(run).unwrap()
                 }
                 ServiceCommand::Stop { id } => {
-                    confirm(
-                        cli.yes,
-                        &json!({"action":"stop_service","service":client.service_history(&id)?.first()}),
-                    )?;
-                    serde_json::to_value(client.stop_service(&id)?).unwrap()
+                    let run = client
+                        .service_history(&id)?
+                        .into_iter()
+                        .next()
+                        .ok_or("没有运行实例")?;
+                    confirm(cli.yes, &json!({"action":"stop_service","service":run}))?;
+                    serde_json::to_value(client.stop_service_run(&id, &run.id)?).unwrap()
                 }
                 ServiceCommand::History { id } => {
                     serde_json::to_value(client.service_history(&id)?).unwrap()

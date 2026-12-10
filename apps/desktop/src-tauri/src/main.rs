@@ -113,8 +113,15 @@ async fn edit_project(
     run(core, move |c| c.edit_project(edit)).await
 }
 #[tauri::command]
-async fn remove_project(core: State<'_, Arc<Core>>, id: String) -> Result<(), String> {
-    run(core, move |c| c.remove_project(&id)).await
+async fn remove_project(
+    core: State<'_, Arc<Core>>,
+    id: String,
+    expected_service_revisions: std::collections::HashMap<String, String>,
+) -> Result<(), String> {
+    run(core, move |c| {
+        c.remove_project_if_unchanged(&id, &expected_service_revisions)
+    })
+    .await
 }
 #[tauri::command]
 async fn scan_start(
@@ -343,8 +350,12 @@ async fn confirm_service_action(
     run(core, move |c| c.confirm_service_action(&token)).await
 }
 #[tauri::command]
-async fn stop_service(core: State<'_, Arc<Core>>, id: String) -> Result<ServiceRun, String> {
-    run(core, move |c| c.stop_service(&id)).await
+async fn stop_service(
+    core: State<'_, Arc<Core>>,
+    id: String,
+    run_id: String,
+) -> Result<ServiceRun, String> {
+    run(core, move |c| c.stop_service_run(&id, &run_id)).await
 }
 
 #[tauri::command]

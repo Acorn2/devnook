@@ -111,6 +111,7 @@ export interface TrayEntry {
   key: string;
   name: string;
   state?: ServiceState;
+  runId?: string;
   external: boolean;
   bindings: PortBinding[];
   target: BrowserTarget;
@@ -224,6 +225,7 @@ export function trayGroups(projects: Project[], services: ServiceView[], ports: 
       key: definition.id,
       name: definition.name,
       state,
+      runId: current_run?.id,
       external: false,
       bindings: ports.filter(
         (p) =>

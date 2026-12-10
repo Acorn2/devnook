@@ -11,7 +11,33 @@ import ServiceBrowser, {
 } from './ServiceBrowser';
 import ServiceOptions from './ServiceOptions';
 import type { ServiceIdentity } from './ServicePresentation';
-import type { PortBinding, ProcessDetail, Project } from './types';
+import type { ExternalStopOutcome, PortBinding, ProcessDetail, Project } from './types';
+
+export async function observeExternalStop(previous: ProcessDetail, requestedAtMs: number) {
+  const outcome = await call<ExternalStopOutcome>('observe_external_service_stop', {
+    previous,
+    requestedAtMs,
+  }).catch(() => ({ status: 'unverified' as const }));
+  switch (outcome.status) {
+    case 'reappeared':
+      return outcome.launchd_job
+        ? t('原进程（PID {{0}}）已退出。macOS 后台任务 {{1}} 已启动新进程（PID {{2}}）。', [
+            previous.pid,
+            outcome.launchd_job,
+            outcome.pid,
+          ])
+        : t('原进程（PID {{0}}）已退出。同一服务的新进程（PID {{1}}）正在监听原地址。', [
+            previous.pid,
+            outcome.pid,
+          ]);
+    case 'exited':
+      return t('原进程（PID {{0}}）已退出。', [previous.pid]);
+    case 'still_running':
+      return t('已发送停止信号。原进程（PID {{0}}）在观察结束时仍在运行。', [previous.pid]);
+    case 'unverified':
+      return t('已发送停止信号，暂时无法核实进程（PID {{0}}）是否退出。', [previous.pid]);
+  }
+}
 
 export function portNumbers(bindings: PortBinding[]) {
   return [...new Set(bindings.map((b) => b.port))].sort((a, b) => a - b);

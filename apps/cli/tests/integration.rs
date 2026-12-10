@@ -145,7 +145,9 @@ impl Drop for Harness {
             (!busy).then_some(())
         });
         for s in self.client.services().unwrap_or_default() {
-            let _ = self.client.stop_service(&s.definition.id);
+            if let Some(run) = s.current_run {
+                let _ = self.client.stop_service_run(&s.definition.id, &run.id);
+            }
         }
         wait(|| {
             self.client
@@ -197,7 +199,7 @@ fn development_app_endpoints_stay_local_and_mcp_cannot_supply_application_paths(
 }
 
 #[test]
-fn external_service_configuration_stop_and_handoff_are_not_exposed_to_mcp_even_with_a_grant() {
+fn local_service_and_project_actions_are_not_exposed_to_mcp_even_with_a_grant() {
     let h = Harness::new();
     let saved = h.save(h.definition("scoped service"));
     let grant = h.grant(vec![saved.id.clone()], vec![]);
@@ -207,6 +209,9 @@ fn external_service_configuration_stop_and_handoff_are_not_exposed_to_mcp_even_w
         "prepare_external_service_stop",
         "prepare_external_service_handoff",
         "confirm_external_service_handoff",
+        "prepare_service_restart",
+        "stop_service_run",
+        "remove_project_if_unchanged",
     ] {
         let error = agent.invoke::<Value>(method, json!({"id":saved.id,"revision":saved.revision,"pid":1,"fingerprint":"test","token":"test","confirmed_pid":1})).unwrap_err();
         assert!(error.contains("MCP 无权调用"), "{method}: {error}");
@@ -249,6 +254,21 @@ fn cli_shared_state_confirmations_logs_exit_codes_and_persistence() {
         .cli(&["service", "restart", &d.id, "--yes"])
         .status
         .success());
+    let stale = h.client.stop_service_run(&d.id, &run.id).unwrap_err();
+    assert!(stale.contains("运行实例已改变"), "{stale}");
+    assert!(h
+        .client
+        .invoke::<Value>("stop_service", json!({"id":d.id}))
+        .is_err());
+    let replacement = wait(|| {
+        h.client
+            .service_history(&d.id)
+            .ok()?
+            .into_iter()
+            .next()
+            .filter(|r| r.state == ServiceState::Ready)
+    });
+    assert_ne!(replacement.id, run.id);
     assert!(h.cli(&["service", "stop", &d.id, "--yes"]).status.success());
     wait(|| {
         h.client

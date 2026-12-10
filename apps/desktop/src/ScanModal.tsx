@@ -95,7 +95,7 @@ export default function ScanModal({
 }: {
   settings: Settings;
   close: () => void;
-  imported: (projects: Project[]) => void;
+  imported: (projects: Project[], paths: string[]) => void;
   registered: (project: Project) => void;
   notify: (text: string) => void;
   report: (error: unknown) => void;
@@ -746,6 +746,7 @@ export default function ScanModal({
                             scanId: progress.id,
                             ids: [...selected],
                           }),
+                          candidates.filter((c) => selected.has(c.id)).map((c) => c.canonical_path),
                         );
                       } catch (error) {
                         setLocalError(message(error));

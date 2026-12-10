@@ -1,5 +1,13 @@
 import { t, dateLocale } from './i18n';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type SetStateAction,
+} from 'react';
 import {
   Activity,
   ArrowDownUp,
@@ -43,8 +51,9 @@ import { ProjectPagesEditor, ProjectPagesMenu } from './ProjectPages';
 import WorkspacesPage from './WorkspacesPage';
 import AdvancedIntegrations from './AgentsPage';
 import Select from './Select';
-import { filterPortBindings, portRows, runtimeOptions } from './PortPresentation';
+import { filterPortBindings, portRows, runtimeOptions, type PortFilters } from './PortPresentation';
 import { formatCpuTime, formatMemoryBytes, serviceIsActive } from './ServicePresentation';
+import { observeExternalStop } from './ServicePorts';
 import ProcessCommand from './ProcessCommand';
 import CategoryPicker from './CategoryPicker';
 import { ProjectBatchBar, ProjectCheckbox } from './ProjectSelection';
@@ -70,6 +79,10 @@ import {
 
 type Page = 'all' | 'favorites' | 'ports' | 'services' | 'integrations' | 'settings';
 type PortStatus = 'ALL' | 'LISTENING' | 'NO_LISTENER';
+type PortSearchOptions = Omit<PortFilters, 'query'> & {
+  scope: 'ALL' | 'MANAGED' | 'PROJECT' | 'SYSTEM';
+  more: boolean;
+};
 const pageNames: Record<Page, string> = {
   all: '全部项目',
   favorites: '已收藏',
@@ -88,7 +101,17 @@ export default function App() {
   const windowVisible = useWindowVisible();
   const [mainNavigation, setMainNavigation] = useState<MainNavigation | null>(null);
   const [page, setPage] = useState<Page>('all');
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, replaceProjects] = useState<Project[]>([]);
+  const projectRead = useRef(0);
+  const setProjects = useCallback((update: SetStateAction<Project[]>) => {
+    projectRead.current++;
+    replaceProjects(update);
+  }, []);
+  const [importedIds, setImportedIds] = useState<string[] | null>(null);
+  const [portReturn, setPortReturn] = useState<{
+    serviceId: string;
+    filters: PortSearchOptions;
+  } | null>(null);
   const [pageServices, setPageServices] = useState<ServiceDefinition[]>([]);
   function storeProject(project: Project) {
     setProjects((current) =>
@@ -173,6 +196,7 @@ export default function App() {
   useEffect(() => {
     if (!mainNavigation || batchBusy || actionBusy || scanOpen || editing || removing) return;
     endBatch();
+    setPortReturn(null);
     if (mainNavigation.destination.kind === 'ports') {
       setPage('ports');
       setPortFocus(null);
@@ -218,6 +242,23 @@ export default function App() {
       cancelled = true;
     };
   }, [connectionAttempt]);
+  const refreshProjects = useCallback(async () => {
+    const version = ++projectRead.current;
+    try {
+      const values = await call<Project[]>('list_projects');
+      if (projectRead.current === version) replaceProjects(values);
+    } catch (error) {
+      if (projectRead.current === version) report(error);
+    }
+  }, [report]);
+  useEffect(() => {
+    if (!coreReady || !windowVisible) return;
+    void refreshProjects();
+    const focused = getCurrentWindow().listen('tauri://focus', refreshProjects);
+    return () => {
+      void focused.then((unlisten) => unlisten());
+    };
+  }, [coreReady, windowVisible, refreshProjects]);
   const refreshApps = useCallback(async () => {
     if (!native) return;
     const request = ++appRequest.current;
@@ -375,6 +416,7 @@ export default function App() {
   );
   const filtered = projects
     .filter((p) => {
+      if (page === 'all' && importedIds && !importedIds.includes(p.id)) return false;
       if (page === 'favorites' && !p.is_favorite) return false;
       if (
         portStatus !== 'ALL' &&
@@ -407,7 +449,12 @@ export default function App() {
     if (coreReady && category !== null && !categories.includes(category)) setCategory(null);
   }, [coreReady, category, categories]);
   const isFiltered =
-    !!query || filter !== 'ALL' || category !== null || portStatus !== 'ALL' || page !== 'all';
+    !!importedIds ||
+    !!query ||
+    filter !== 'ALL' ||
+    category !== null ||
+    portStatus !== 'ALL' ||
+    page !== 'all';
   useEffect(() => {
     if (batchBusy) return;
     const visible = new Set(filtered.map((project) => project.id));
@@ -417,6 +464,7 @@ export default function App() {
     });
   }, [
     projects,
+    importedIds,
     query,
     filter,
     category,
@@ -480,6 +528,8 @@ export default function App() {
   function navigate(next: Page) {
     if (batchBusy) return;
     endBatch();
+    setImportedIds(null);
+    setPortReturn(null);
     setPage(next);
     setServiceProjectId('');
     setPortFocus(null);
@@ -941,7 +991,7 @@ export default function App() {
                     className={`button secondary small ${refreshing ? 'loading' : ''}`}
                     aria-label={t('刷新')}
                     title={t('刷新')}
-                    onClick={() => void refresh()}
+                    onClick={() => void Promise.all([refresh(), refreshProjects()])}
                     disabled={!coreReady || refreshing}
                   >
                     <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
@@ -991,6 +1041,7 @@ export default function App() {
               )}
               {servicesView === 'plans' ? (
                 <WorkspacesPage
+                  projects={projects}
                   disabled={!coreReady || !windowVisible}
                   report={report}
                   notify={notify}
@@ -1008,6 +1059,8 @@ export default function App() {
                   refreshPorts={refresh}
                   disabled={!coreReady || !windowVisible}
                   projectId={serviceProjectId}
+                  portServiceId={portReturn?.serviceId}
+                  returnToPorts={portReturn ? () => setPage('ports') : undefined}
                   back={() => navigate('all')}
                   editProject={setEditing}
                   updateProject={update}
@@ -1039,6 +1092,16 @@ export default function App() {
               {page === 'ports' ? (
                 <PortsPage
                   initialPid={portFocus}
+                  initialFilters={portReturn?.filters}
+                  openService={(detail, filters) => {
+                    if (!detail.service_id || !detail.project_id) return;
+                    setPortReturn({ serviceId: detail.service_id, filters });
+                    setPortFocus(detail.pid);
+                    setServiceProjectId(detail.project_id);
+                    setServicesView('services');
+                    setPage('services');
+                  }}
+                  openProject={launch}
                   ports={ports}
                   projects={projects}
                   query={query}
@@ -1158,6 +1221,14 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                  {importedIds && (
+                    <div className="section-line">
+                      <span>{t('本次导入或更新的项目（{{0}}）', [importedIds.length])}</span>
+                      <button className="text-button" onClick={() => setImportedIds(null)}>
+                        {t('查看全部项目')}
+                      </button>
+                    </div>
+                  )}
                   <div className="section-line">
                     {batchMode ? (
                       <div className="project-select-all">
@@ -1369,14 +1440,25 @@ export default function App() {
           report={report}
           registered={(project) => {
             storeProject(project);
+            navigate('services');
+            setServiceProjectId(project.id);
             setScanOpen(false);
             setPorts([]);
             setLastRefresh(null);
             void refresh();
             notify(t('项目目录已登记'));
           }}
-          imported={(p) => {
+          imported={(p, paths) => {
             setProjects(p);
+            const selectedPaths = new Set(paths);
+            const imported = p.filter((item) => selectedPaths.has(item.canonical_path));
+            if (imported.length === 1) {
+              navigate('services');
+              setServiceProjectId(imported[0].id);
+            } else {
+              navigate('all');
+              setImportedIds(imported.map((item) => item.id));
+            }
             setScanOpen(false);
             setPorts([]);
             setLastRefresh(null);
@@ -1420,42 +1502,128 @@ export default function App() {
         />
       )}
       {removing && (
-        <Modal
-          title={t('移除项目档案？')}
-          subtitle={t('仅移除 DevNook 中的记录，项目目录和源码会保留。')}
+        <RemoveProjectDialog
+          project={removing}
           close={() => setRemoving(null)}
-        >
-          <div className="modal-body">
-            <strong>{removing.name}</strong>
-            <code className="path-block">{removing.canonical_path}</code>
-          </div>
-          <div className="modal-actions">
-            <button className="button secondary" onClick={() => setRemoving(null)}>
-              {t('取消')}
-            </button>
-            <button
-              className="button danger"
-              disabled={actionBusy}
-              onClick={async () => {
-                setActionBusy(true);
-                try {
-                  await call('remove_project', { id: removing.id });
-                  setProjects((p) => p.filter((v) => v.id !== removing.id));
-                  setRemoving(null);
-                  notify(t('项目档案已移除'));
-                } catch (e) {
-                  report(e);
-                } finally {
-                  setActionBusy(false);
-                }
-              }}
-            >
-              {t('移除档案')}
-            </button>
-          </div>
-        </Modal>
+          removed={() => {
+            setProjects((values) => values.filter((item) => item.id !== removing.id));
+            setRemoving(null);
+            if (serviceProjectId === removing.id) navigate('all');
+            notify(t('项目档案已移除'));
+          }}
+        />
       )}
     </div>
+  );
+}
+
+function RemoveProjectDialog({
+  project,
+  close,
+  removed,
+}: {
+  project: Project;
+  close: () => void;
+  removed: () => void;
+}) {
+  const [affected, setAffected] = useState<ServiceDefinition[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const read = useCallback(
+    async () =>
+      (await call<ServiceView[]>('list_services'))
+        .map((view) => view.definition)
+        .filter((d) => d.project_id === project.id),
+    [project.id],
+  );
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      setAffected(await read());
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [read]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  async function confirm() {
+    if (!affected || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const latest = await read();
+      if (
+        latest.length !== affected.length ||
+        latest.some((d) => !affected.some((old) => old.id === d.id && old.revision === d.revision))
+      ) {
+        setAffected(latest);
+        setError(t('服务配置已变化，请重新核对。'));
+        return;
+      }
+      await call('remove_project', {
+        id: project.id,
+        expectedServiceRevisions: Object.fromEntries(affected.map((d) => [d.id, d.revision])),
+      });
+      removed();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      title={t('移除项目档案？')}
+      subtitle={t('仅移除 DevNook 中的记录，项目目录和源码会保留。')}
+      close={() => !busy && close()}
+    >
+      <div className="modal-body form-stack">
+        <strong>{project.name}</strong>
+        <code>{project.canonical_path}</code>
+        {affected ? (
+          <>
+            <strong>{t('将归档 {{0}} 个服务配置', [affected.length])}</strong>
+            {affected.length > 0 && (
+              <>
+                <ul>
+                  {affected.map((service) => (
+                    <li key={service.id}>
+                      {service.name} · <code>{service.working_directory}</code>
+                    </li>
+                  ))}
+                </ul>
+                <p>{t('重新导入同一目录会创建新档案，已归档的服务配置需要重新登记。')}</p>
+              </>
+            )}
+          </>
+        ) : (
+          !error && <p>{t('正在读取关联服务…')}</p>
+        )}
+        {error && (
+          <p role="alert" className="error-text">
+            {t(error)}
+          </p>
+        )}
+      </div>
+      <div className="modal-actions">
+        <button className="button secondary" disabled={busy} onClick={close}>
+          {t('取消')}
+        </button>
+        {!affected && error && (
+          <button className="button secondary" onClick={() => void load()}>
+            {t('重试')}
+          </button>
+        )}
+        <button
+          className="button danger"
+          disabled={!affected || busy}
+          onClick={() => void confirm()}
+        >
+          {t('移除档案')}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -1611,6 +1779,9 @@ function ProjectModal({
 
 function PortsPage({
   initialPid,
+  initialFilters,
+  openService,
+  openProject,
   ports,
   projects,
   query,
@@ -1625,6 +1796,9 @@ function PortsPage({
   disabled,
 }: {
   initialPid: number | null;
+  initialFilters?: PortSearchOptions;
+  openService: (detail: ProcessDetail, filters: PortSearchOptions) => void;
+  openProject: (project: Project) => Promise<void>;
   ports: PortBinding[];
   projects: Project[];
   query: string;
@@ -1638,24 +1812,26 @@ function PortsPage({
   notify: (s: string) => void;
   disabled: boolean;
 }) {
-  const [selected, setSelected] = useState<number | null>(null);
-  const [detail, setDetail] = useState<ProcessDetail | null>(null);
+  const [selected, setSelected] = useState<number | null>(initialPid);
+  const [inspected, setDetail] = useState<ProcessDetail | null>(null);
+  const detail = inspected?.pid === selected ? inspected : null;
   const [loading, setLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [stop, setStop] = useState<StopPreview | null>(null);
   const [pidInput, setPidInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const [scopeFilter, setScopeFilter] = useState<'ALL' | 'MANAGED' | 'PROJECT' | 'SYSTEM'>('ALL');
-  const [projectFilter, setProjectFilter] = useState('ALL');
-  const [family, setFamily] = useState('ALL');
-  const [runtime, setRuntime] = useState('ALL');
-  const [kind, setKind] = useState('ALL');
-  const [source, setSource] = useState('ALL');
-  const [moreFilters, setMoreFilters] = useState(false);
+  const [scopeFilter, setScopeFilter] = useState<PortSearchOptions['scope']>(
+    initialFilters?.scope || 'ALL',
+  );
+  const [projectFilter, setProjectFilter] = useState(initialFilters?.project || 'ALL');
+  const [family, setFamily] = useState(initialFilters?.family || 'ALL');
+  const [runtime, setRuntime] = useState(initialFilters?.runtime || 'ALL');
+  const [kind, setKind] = useState(initialFilters?.kind || 'ALL');
+  const [source, setSource] = useState(initialFilters?.source || 'ALL');
+  const [moreFilters, setMoreFilters] = useState(initialFilters?.more || false);
   const requestRef = useRef(0);
   const choose = useCallback(async (pid: number) => {
     const request = ++requestRef.current;
-    setSelected(pid);
     setDetail(null);
     setLoading(true);
     setDetailError('');
@@ -1669,17 +1845,40 @@ function PortsPage({
     }
   }, []);
   useEffect(() => {
-    if (initialPid !== null && !disabled) void choose(initialPid);
-  }, [initialPid, disabled, choose]);
+    setSelected(initialPid);
+  }, [initialPid]);
+  const hasSnapshot = !disabled && !snapshotError && lastRefresh !== null;
+  const selectedBindings = ports.filter((p) => p.pid === selected);
+  const bindingKey = JSON.stringify(
+    selectedBindings
+      .map((p) => [p.port, p.address, p.family, p.source, p.service_id, p.project_id])
+      .sort(),
+  );
+  const listening = selectedBindings.length > 0;
   useEffect(() => {
-    if (selected === null) return;
-    if (!ports.some((p) => p.pid === selected)) {
+    if (selected !== null && hasSnapshot && listening) void choose(selected);
+    else setDetail(null);
+    return () => {
       requestRef.current++;
-      setDetail(null);
-      setDetailError(t('进程已退出或不再监听 TCP 端口。'));
-      setLoading(false);
-    }
-  }, [ports, selected]);
+    };
+  }, [selected, hasSnapshot, listening, bindingKey, choose]);
+  const selectionStatus =
+    selected === null
+      ? ''
+      : !hasSnapshot
+        ? snapshotError
+          ? t('监听快照读取失败，暂时无法核对所选进程。')
+          : t('等待监听快照')
+        : !listening
+          ? t('最新快照未发现此 PID 的 TCP 监听。')
+          : '';
+  const linkedProject = projects.find(
+    (p) => p.id === detail?.project_id && selectedBindings.some((b) => b.project_id === p.id),
+  );
+  const linkedService =
+    detail?.source === 'DEVNOOK' &&
+    detail.service_id &&
+    selectedBindings.some((b) => b.source === 'DEVNOOK' && b.service_id === detail.service_id);
   const nameOf = (id: string | null) => projects.find((p) => p.id === id)?.name || t('未关联项目');
   const allRows = portRows(ports);
   const managedCount = allRows.filter((p) => p.source === 'DEVNOOK').length;
@@ -1706,7 +1905,7 @@ function PortsPage({
   const rows = portRows(visible);
   const total = allRows.length;
   const advancedCount = [runtime, kind, source].filter((v) => v !== 'ALL').length;
-  const hasSnapshot = !disabled && !snapshotError && lastRefresh !== null;
+
   function selectScope(next: 'ALL' | 'MANAGED' | 'PROJECT' | 'SYSTEM') {
     setScopeFilter(next);
     if (next === 'MANAGED') {
@@ -1915,7 +2114,7 @@ function PortsPage({
                 key={`${p.pid}:${p.port}`}
                 className={`port-row ${selected === p.pid ? 'selected' : ''}`}
                 data-color={projectColor(p.project_id)}
-                onClick={() => void choose(p.pid)}
+                onClick={() => (selected === p.pid ? void choose(p.pid) : setSelected(p.pid))}
               >
                 <div className="port-number">
                   <span className="status-dot" aria-hidden="true" />
@@ -1946,7 +2145,19 @@ function PortsPage({
           )}
         </div>
         <div className="process-panel" role="region" aria-label={t('进程详情')} tabIndex={0}>
-          {loading ? (
+          {selectionStatus ? (
+            <div className="process-placeholder" role="status">
+              <Unplug size={29} />
+              <p>{selectionStatus}</p>
+              <button
+                className="button secondary"
+                disabled={disabled || refreshing}
+                onClick={() => void refresh()}
+              >
+                {t('刷新')}
+              </button>
+            </div>
+          ) : loading ? (
             <div className="process-placeholder">
               <LoaderCircle className="spin" size={26} />
               <p>{t('正在读取进程详情…')}</p>
@@ -2003,6 +2214,36 @@ function PortsPage({
                   <RefreshCw size={16} />
                 </button>
               </div>
+              {(linkedService || linkedProject) && (
+                <div className="service-actions">
+                  {linkedService && (
+                    <button
+                      className="button secondary small"
+                      onClick={() =>
+                        openService(detail, {
+                          scope: scopeFilter,
+                          project: projectFilter,
+                          family,
+                          runtime,
+                          kind,
+                          source,
+                          more: moreFilters,
+                        })
+                      }
+                    >
+                      {t('查看服务与日志')}
+                    </button>
+                  )}
+                  {linkedProject && (
+                    <button
+                      className="button secondary small"
+                      onClick={() => void openProject(linkedProject)}
+                    >
+                      {t('用默认应用打开项目')}
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="process-binding-tags" data-color={projectColor(detail.project_id)}>
                 {detail.bindings.map((b, i) => (
                   <span key={`${b.family}:${b.address}:${b.port}:${i}`}>
@@ -2231,11 +2472,14 @@ function PortsPage({
               onClick={async () => {
                 setBusy(true);
                 try {
+                  const requestedAtMs = Date.now();
                   await call('confirm_stop', { token: stop.token, confirmedPid: stop.process.pid });
                   setStop(null);
-                  notify(t('已发送 SIGTERM，请刷新核对退出结果'));
+                  notify(
+                    t('已发送停止信号，正在核对进程（PID {{0}}）的退出情况。', [stop.process.pid]),
+                  );
+                  void observeExternalStop(stop.process, requestedAtMs).then(notify).then(refresh);
                   await refresh();
-                  if (selected) await choose(selected);
                 } catch (e) {
                   report(e);
                   setStop(null);

@@ -33,24 +33,25 @@
 
 [Apple Silicon DMG](https://github.com/Acorn2/devnook/releases/download/v0.1.11/DevNook_0.1.11_aarch64.dmg) · [Intel Mac DMG](https://github.com/Acorn2/devnook/releases/download/v0.1.11/DevNook_0.1.11_x64.dmg) · [v0.1.11 release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.11) · [Build from source](#quick-start)
 
-If you work across several local projects, start with these tasks:
+### Your first session
 
-| Common dev tasks & pain points            | How DevNook helps                                                                             |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Find scattered projects and resume work   | Scan and import, locate via search, tech stacks, or favorites, then launch your preferred editor. |
-| Run multi-tier services & monitor metrics | Save launch configs and start safely; inspect memory (RSS), CPU time, listeners, and logs live. |
-| Investigate occupied ports & noisy daemons| Filter out 60+ macOS system background ports in 1 click; trace commands, directories, and memory. |
-| Prepare grouped microservices in sequence | Combine into a startup plan and wait for dependencies to become ready before launching downstream. |
+1. Open the DMG for your Mac and drag DevNook into Applications. The release notes include the SHA256 checksums.
+2. Click **Scan projects**, choose a code folder, and import one project from the preview. Importing **Meridian Shop** opens its services and launch suggestions.
+3. Select **Meridian API**, review the command and working directory, and save the configuration. Review and confirm the start. Once the service is ready, open its details to read request logs and see its actual listening port.
 
-![DevNook project library with categories, favorites, stacks, listeners, and editor access](site/assets/projects-dark-en.png)
+![Launch suggestions for Meridian Shop, with the command and working directory for Meridian API](site/assets/launch-suggestions-dark-en.png)
 
-<p align="center"><sub>Project library. Screenshots show the current source interface using demo projects and runtime data, with no personal projects or processes. Installer features follow the release notes for that version.</sub></p>
+When a port is occupied, follow its listener to the managed service, inspect a request in the log, and return to the same search results. [Watch the port walkthrough](https://acorn2.github.io/devnook/en/#demo-ports)
+
+Screenshots and clips show the v0.1.12 desktop interface with sample projects, listeners, and logs.
 
 ## Features
 
 ### Import projects from disk and organize them your way
 
 Choose a code directory, review candidates, internal services, and shared components, then select what to import. Frontends and backends in one repository can stay together; independent repositories can remain separate.
+
+![Project library with categories, favorites, tech stacks, and actual listeners](site/assets/projects-dark-en.png)
 
 - Register lightweight folders containing scripts or HTML directly from **Scan projects**, even without a project manifest.
 - Use **Page shortcuts** to open local HTML reports or jump to a path such as `/docs` on a registered service.
@@ -74,8 +75,8 @@ Open a project’s services, review suggestions derived from its manifests and s
 
 - For supported FastAPI layouts, DevNook suggests an explicit Uvicorn launch command. It fills in the port and TCP readiness check if the port is known; database and service dependencies remain yours to configure.
 - Start, stop, and restart registered services. Check port conflicts and dependency state before startup.
-- **Quick action buttons & clear controls**: Service cards feature unmistakable mini action buttons; the service detail header keeps Open in Browser, Restart, Stop, and Edit Configuration 1-click accessible.
-- **Real-time resource monitoring**: Reads process physical memory (RSS) and accumulated CPU time directly via macOS kernel system calls (< 1µs latency), displayed directly in the header and parameters.
+- Start or stop a service from its card. Select it to see the actions available for the current run.
+- When available, run details show the process’s resident memory (RSS) and cumulative CPU time.
 - The global service list leads with project names; a project's own list leads with service names. Names, relative directories, and actual ports distinguish services in the same project, with matching details on the right.
 - Use the star beside a configured service, launch suggestion, or associated external service to favorite its project. Stars for the same project stay in sync with the project library.
 - Inspect runtime state, actual listeners, launch commands, and working directories. Expand process details when needed.
@@ -104,9 +105,9 @@ Use the desktop app or the local CLI to inspect and control managed services. Af
 
 Search ports, PIDs, commands, or paths. Inspect the process command, executable, working directory, start time, and project association. Combine filters for project, address family, runtime, launch source, and more.
 
-- **Category segmented filter tabs**: Quick tabs for `All`, `DevNook Managed`, `Project Associated`, and `System & Unassociated` with real-time counters instantly filter out 60+ noisy macOS system daemons.
-- **Project-centric process details**: Details header prioritizes showing the associated project name (e.g. `source-desk · node`) alongside physical memory (RSS) and cumulative CPU runtime.
-- Long commands show four lines by default, with expand, collapse, and full-command copy. Hovering a port no longer opens the entire launch command.
+- Narrow the list to managed, project-associated, or system and unassociated listeners. Filter by purpose, source, or project, then check the PID, directory, and command.
+- Search for `3001`, select the managed Meridian API listener, and choose **View service and logs**. The back arrow restores the query, filters, and selected process.
+- For an external listener associated with a project, you can open that project in its default app.
 
 ![Port inspection with actual listening addresses, process command, working directory, and project association](site/assets/ports-dark-en.png)
 
@@ -147,9 +148,11 @@ Default scans follow project features and module declarations. For nonstandard l
 
 ## Quick demos
 
-Scan and import a project, start a service and read its logs, trace an occupied port, or start services in dependency order. Each clip is under 20 seconds and shows the macOS app with demo data and English captions available on the website.
+Follow port `3001` to Meridian API, read a request in its logs, then return to the same port search. The website player includes English captions.
 
-<a href="https://acorn2.github.io/devnook/en/#demos"><img src="site/assets/demos/01-scan-and-import.jpg" width="540" alt="Watch the four DevNook demos" /></a>
+<a href="https://acorn2.github.io/devnook/en/#demo-ports"><img src="site/assets/demos/03-find-process-by-port.en.jpg" width="540" alt="Watch the walkthrough from port 3001 to the Meridian API request log" /></a>
+
+[Scan and import a project](https://acorn2.github.io/devnook/en/#demo-projects) · [Start a service and read its logs](https://acorn2.github.io/devnook/en/#demo-services) · [Start services in dependency order](https://acorn2.github.io/devnook/en/#demo-plans)
 
 ## Quick start
 
@@ -178,15 +181,7 @@ pnpm tauri dev
 
 `pnpm tauri dev` starts the frontend and native desktop app. Running `pnpm dev` alone provides a browser UI preview, with no access to local project scanning, service management, or system processes.
 
-### 3. Import your first project
-
-1. Click **Scan projects** and choose a directory containing your projects.
-2. Review the candidates, select the projects you want, and import them.
-3. Open a project in its default editor or visit its services page.
-4. Review the launch suggestion. Enter a command if DevNook cannot identify one, then confirm the configuration before starting it.
-5. Inspect logs and actual listeners in service details. Open **Ports** to investigate an occupied port.
-
-Scanning, importing, and saving configuration do not execute project commands. The [detailed user guide](docs/USAGE.md) is available in Chinese.
+After launching the app, follow [Your first session](#your-first-session). Importing multiple projects shows the projects from that batch in the library. See the [detailed user guide (Chinese)](docs/USAGE.md) for more workflows.
 
 ## CLI and AI assistants
 

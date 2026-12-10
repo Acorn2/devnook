@@ -208,9 +208,18 @@ impl CoreClient {
     }
     fn invoke_project_write(&self, method: &str, params: Value) -> Result<Project, String> {
         self.require_local_project_pages()?;
+        self.invoke_supported(method, params)
+    }
+    // Use a distinct RPC when the old operation would ignore a required guard.
+    // An unknown method is safe to report, never safe to retry as a legacy write.
+    fn invoke_supported<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<T, String> {
         self.invoke(method, params).map_err(|error| {
             if error == "未知 Core 操作" {
-                "当前运行中的旧版后台 Core 暂不支持此功能，请先正常停止托管服务并退出旧版 DevNook 后重试".into()
+                "旧版后台 Core 暂不支持此操作。请用旧版正常停止托管服务，退出所有 DevNook 桌面应用和 CLI，等待后台空闲约 5 分钟后再打开新版。".into()
             } else {
                 error
             }
@@ -230,6 +239,16 @@ impl CoreClient {
     }
     pub fn remove_project(&self, id: &str) -> Result<(), String> {
         self.invoke("remove_project", json!({"id":id}))
+    }
+    pub fn remove_project_if_unchanged(
+        &self,
+        id: &str,
+        revisions: &std::collections::HashMap<String, String>,
+    ) -> Result<(), String> {
+        self.invoke_supported(
+            "remove_project_if_unchanged",
+            json!({"id":id,"expected_service_revisions":revisions}),
+        )
     }
     pub fn scan_start(&self, root: String, depth: usize) -> Result<String, String> {
         self.invoke("scan_start", json!({"root":root,"depth":depth}))
@@ -343,13 +362,16 @@ impl CoreClient {
         id: &str,
         action: &str,
     ) -> Result<ServiceActionPreview, String> {
+        if action == "restart" && self.context.origin != "MCP" {
+            return self.invoke_supported("prepare_service_restart", json!({"id":id}));
+        }
         self.invoke("prepare_service_action", json!({"id":id,"action":action}))
     }
     pub fn confirm_service_action(&self, token: &str) -> Result<ServiceRun, String> {
         self.invoke("confirm_service_action", json!({"token":token}))
     }
-    pub fn stop_service(&self, id: &str) -> Result<ServiceRun, String> {
-        self.invoke("stop_service", json!({"id":id}))
+    pub fn stop_service_run(&self, id: &str, run_id: &str) -> Result<ServiceRun, String> {
+        self.invoke_supported("stop_service_run", json!({"id":id,"run_id":run_id}))
     }
     pub fn workspaces(&self) -> Result<Vec<crate::workspace::WorkspaceGroup>, String> {
         self.invoke("list_workspaces", json!({}))
@@ -529,7 +551,23 @@ fn dispatch_authorized(
             &param::<String>(request, "project_id")?,
             &param::<String>(request, "page_id")?,
         )),
-        "remove_project" => value(core.remove_project(&param::<String>(&request, "id")?)),
+        "remove_project_if_unchanged" => value(core.remove_project_if_unchanged(
+            &param::<String>(request, "id")?,
+            Some(&param(request, "expected_service_revisions")?),
+        )),
+        "remove_project" => {
+            let expected = request
+                .params
+                .get("expected_service_revisions")
+                .map(|_| param(request, "expected_service_revisions"))
+                .transpose()?;
+            value(
+                core.remove_project_if_unchanged(
+                    &param::<String>(request, "id")?,
+                    expected.as_ref(),
+                ),
+            )
+        }
         "scan_start" => value(core.scan_start(param(&request, "root")?, param(&request, "depth")?)),
         "scan_status" => value(core.scan_status(&param::<String>(&request, "id")?)),
         "scan_cancel" => value(core.scan_cancel(&param::<String>(&request, "id")?)),
@@ -599,6 +637,9 @@ fn dispatch_authorized(
             &param::<String>(&request, "query")?,
         )),
         "clear_service_log" => value(core.clear_service_log(&param::<String>(&request, "id")?)),
+        "prepare_service_restart" => {
+            value(core.prepare_service_action(&param::<String>(request, "id")?, "restart"))
+        }
         "prepare_service_action" => value(core.prepare_service_action(
             &param::<String>(&request, "id")?,
             &param::<String>(&request, "action")?,
@@ -606,7 +647,14 @@ fn dispatch_authorized(
         "confirm_service_action" => {
             value(core.confirm_service_action(&param::<String>(&request, "token")?))
         }
-        "stop_service" => value(core.stop_service(&param::<String>(&request, "id")?)),
+        "stop_service_run" => value(core.stop_service_if_current(
+            &param::<String>(request, "id")?,
+            Some(&param::<String>(request, "run_id")?),
+        )),
+        "stop_service" if request.context.origin == "MCP" => {
+            value(core.stop_service(&param::<String>(request, "id")?))
+        }
+        "stop_service" => Err("请使用新版 DevNook 或 CLI，重新选择要停止的运行实例。".into()),
         "list_workspaces" => value(core.workspaces()),
         "save_workspace" => value(core.save_workspace(param(request, "group")?)),
         "remove_workspace" => value(core.remove_workspace(&param::<String>(request, "id")?)),

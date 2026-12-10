@@ -857,6 +857,13 @@ figcaption {
   border-radius: 0.55rem;
   background: var(--paper);
 }
+.feature-demo video::cue {
+  font:
+    500 clamp(14px, 1.3vw, 20px) / 1.35 system-ui,
+    sans-serif;
+  color: white;
+  background-color: rgb(15 23 38 / 92%);
+}
 .feature-demo > .text-link {
   padding-inline: 0.25rem;
 }

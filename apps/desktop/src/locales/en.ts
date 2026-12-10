@@ -1,5 +1,22 @@
 // Chinese source messages are stable catalog keys; runtime data is never translated.
 export const english: Record<string, string> = {
+  '正在读取启动建议…': 'Loading launch suggestions…',
+  返回端口搜索结果: 'Back to port search results',
+  '依赖 {{0}} 尚未就绪，请先启动依赖服务':
+    'Dependency {{0}} is not ready. Start the dependency first.',
+  '监听快照读取失败，暂时无法核对所选进程。':
+    'The listener snapshot failed. The selected process could not be verified.',
+  '最新快照未发现此 PID 的 TCP 监听。': 'The latest snapshot shows no TCP listener for this PID.',
+  查看服务与日志: 'View service and logs',
+  用默认应用打开项目: 'Open project in default app',
+  '本次导入或更新的项目（{{0}}）': 'Projects in this import ({{0}})',
+  查看全部项目: 'Show all projects',
+  '将归档 {{0}} 个服务配置': 'Service configurations to archive: {{0}}',
+  '重新导入同一目录会创建新档案，已归档的服务配置需要重新登记。':
+    'Importing this directory again creates a new project record. Archived services must be configured again.',
+  '正在读取关联服务…': 'Loading associated services…',
+  '服务配置已变化，请重新核对。': 'Service configurations changed. Review the updated list.',
+
   项目记录不存在: 'The project record does not exist.',
   项目名称或分类长度不合法: 'The project name or category has an invalid length.',
   静态页面: 'Static pages',
@@ -64,6 +81,8 @@ export const english: Record<string, string> = {
     'Project registration and page actions are available through the local desktop app and CLI.',
   '当前运行中的旧版后台 Core 暂不支持此功能，请先正常停止托管服务并退出旧版 DevNook 后重试':
     'The running Core is too old for this action. Stop managed services normally, quit the older DevNook app, then try again.',
+  '旧版后台 Core 暂不支持此操作。请用旧版正常停止托管服务，退出所有 DevNook 桌面应用和 CLI，等待后台空闲约 5 分钟后再打开新版。':
+    'The running Core is too old for this action. Stop managed services normally using the older version, quit all DevNook apps and CLI clients, then allow about five idle minutes before opening the updated app.',
   '将停止的外部进程：': 'External process to stop:',
   停止旧实例并以托管方式重启: 'Stop old instance and restart under DevNook',
 
@@ -955,6 +974,12 @@ export const english: Record<string, string> = {
   '启动方案…': 'Start plan…',
   取消并回滚: 'Cancel and roll back',
   停止本次运行: 'Stop this run',
+  '重新核对并重试停止…': 'Review and retry stop…',
+  没有需要停止的活动实例: 'No active instance to stop',
+  '请使用新版 DevNook 或 CLI，重新选择要停止的运行实例。':
+    'Use the updated DevNook app or CLI and select the running instance again.',
+  '运行实例已改变，请重新确认': 'The running instance changed. Review it and confirm again.',
+  '工作区运行已改变，请重新预览': 'The startup plan run changed. Review it again.',
   编辑: 'Edit',
   移除: 'Remove',
   '已请求取消，正在停止本次新启动的服务。':
@@ -1304,4 +1329,22 @@ export const english: Record<string, string> = {
     'If Codex or an IDE maintains the old instance, tell that session not to restart it after switching.',
   '若尚未安装 devnook-register，可直接给出修改后的启动命令与工作目录建议，方便我在 DevNook 中手动修改。':
     'If devnook-register is not installed yet, suggest the updated launch command and working directory so I can edit it manually in DevNook.',
+  '用 devnook-register 补全这个 DevNook 项目的本地服务配置：':
+    'Use devnook-register to complete the local service configurations for this DevNook project:',
+  'DevNook 中已登记的服务（请保留，不要重复创建）：':
+    'Services already registered in DevNook (keep these and do not create duplicates):',
+  'DevNook 中当前尚未登记任何服务。': 'No services are currently registered in DevNook.',
+  '请先只读盘点当前项目的所有本地前后端服务与独立 HTML 页面（可检查 package.json、pyproject.toml、.venv、Makefile、README、AGENTS.md、前端代理配置等）；不要读取 .env，不要执行项目代码或自动启动服务。':
+    'First inspect all local frontend/backend services and standalone HTML pages read-only (checking package.json, pyproject.toml, .venv, Makefile, README, AGENTS.md, frontend proxy config, etc.); do not read .env, run project code, or start services automatically.',
+  '重点补全自动扫描遗漏的服务（例如子目录中的 Python/Go/Java 后端模块或自定义启动脚本），已有服务若配置正确请保持不变，避免创建重复条目；如果前后端需要联动启动，也可顺带建议一个启动方案。':
+    'Focus on adding services missed by auto-scan (such as Python/Go/Java backend modules in subdirectories or custom launch scripts). Keep existing services unchanged if they are already correct, avoid duplicates, and optionally suggest a startup plan if frontend and backend run together.',
+  '请先通过 devnook-register --dry-run 展示登记预览，经我确认后再 --apply 保存到 DevNook。':
+    'Preview the registration with devnook-register --dry-run first, and only run --apply to save to DevNook after I confirm.',
+  '若尚未安装 devnook-register，可直接列出每个遗漏服务的名称、工作目录、启动命令和预期端口，方便我在 DevNook 中手动添加。':
+    'If devnook-register is not installed yet, list each missing service with its name, working directory, launch command, and expected ports so I can add it manually in DevNook.',
+  '已复制补全指令，可粘贴给项目中的 AI 助手':
+    'Discovery prompt copied. Paste it into your project AI assistant.',
+  '自动扫描有遗漏？让项目中的 AI 助手按目录与文档补全前后端服务配置。':
+    'Auto-scan missed a service? Let your project AI assistant inspect the repo and fill in missing frontend/backend services.',
+  '复制给 AI 补全服务': 'Copy for AI to find services',
 };

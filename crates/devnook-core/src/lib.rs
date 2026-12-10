@@ -144,34 +144,53 @@ impl Core {
         storage::edit(&*self.db.lock().map_err(|_| "项目库锁异常")?, edit)
     }
     pub fn remove_project(&self, id: &str) -> Result<(), String> {
+        self.remove_project_if_unchanged(id, None)
+    }
+    pub fn remove_project_if_unchanged(
+        &self,
+        id: &str,
+        expected: Option<&HashMap<String, String>>,
+    ) -> Result<(), String> {
         let _operation = self
             .supervisor
             .operations
             .lock()
             .map_err(|_| "服务操作锁异常")?;
-        for view in self
+        let services: Vec<_> = self
             .services()?
-            .iter()
-            .filter(|s| s.definition.project_id == id)
-        {
+            .into_iter()
+            .filter(|v| v.definition.project_id == id)
+            .collect();
+        if let Some(expected) = expected {
+            if expected.len() != services.len()
+                || services
+                    .iter()
+                    .any(|v| expected.get(&v.definition.id) != Some(&v.definition.revision))
+            {
+                return Err("服务配置已变化，请重新核对。".into());
+            }
+        }
+        for view in &services {
             self.ensure_service_available(&view.definition.id)?;
             self.ensure_service_unreferenced(&view.definition.id)?;
         }
-        if self.services()?.iter().any(|v| {
-            v.definition.project_id == id
-                && v.current_run.as_ref().is_some_and(|r| r.state.active())
-        }) {
+        if services
+            .iter()
+            .any(|v| v.current_run.as_ref().is_some_and(|r| r.state.active()))
+        {
             return Err("该项目仍有活动服务，请先停止服务再移除档案".into());
         }
-        let db = self.db.lock().map_err(|_| "项目库锁异常")?;
-        storage::audit(&db, "remove_project", id, "record_only")?;
-        db.execute(
+        let mut db = self.db.lock().map_err(|_| "项目库锁异常")?;
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        storage::audit(&tx, "remove_project", id, "record_only")?;
+        tx.execute(
             "UPDATE service_definitions SET archived=1 WHERE project_id=?1",
             [id],
         )
         .map_err(|e| e.to_string())?;
-        db.execute("DELETE FROM projects WHERE id=?1", [id])
+        tx.execute("DELETE FROM projects WHERE id=?1", [id])
             .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
     pub fn scan_start(&self, root: String, depth: usize) -> Result<String, String> {

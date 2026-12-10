@@ -18,6 +18,7 @@ const i18nUrl = dataUrl(
 );
 const { initializeLanguage } = await import(i18nUrl);
 const {
+  serviceChoiceLabels,
   managedServiceIdentity,
   externalServiceIdentity,
   relativeServiceDirectory,
@@ -26,8 +27,10 @@ const {
   serviceCommandSummary,
   redactDiagnosticLogLine,
   selectDiagnosticLogLines,
+  projectServiceDiscoveryPrompt,
   serviceFailureRepairPrompt,
   serviceIsActive,
+  workspaceStopLabel,
   formatMemoryBytes,
   formatCpuTime,
   formatLogTimestamp,
@@ -50,6 +53,15 @@ const {
 );
 globalThis.localStorage = { getItem: () => null };
 initializeLanguage('zh-CN');
+
+test('failed workspace rollback offers a stop retry after cancellation but not during rollback', () => {
+  assert.equal(workspaceStopLabel({ state: 'ROLLBACK_FAILED', cancel_requested: true }), '重新核对并重试停止…');
+  assert.equal(workspaceStopLabel({ state: 'STARTING', cancel_requested: false }), '取消并回滚');
+  assert.equal(workspaceStopLabel({ state: 'READY', cancel_requested: false }), '停止本次运行');
+  for (const state of ['STARTING', 'STOPPING', 'ROLLING_BACK', 'STOPPED']) {
+    assert.equal(workspaceStopLabel({ state, cancel_requested: true }), null);
+  }
+});
 
 const project = { name: '开发工作台', canonical_path: '/Projects/workbench' };
 const definition = { name: 'backend', working_directory: '/Projects/workbench/apps/api' };
@@ -520,4 +532,67 @@ test('failure diagnostic prompt prioritizes stderr, redacts secrets, and guides 
   assert.ok(promptEn.includes('The process exited before it was ready.'));
   assert.ok(!promptEn.includes('```text'));
   initializeLanguage('zh-CN');
+});
+
+test('projectServiceDiscoveryPrompt includes existing services to avoid duplicates and supports empty and en-US states', () => {
+  initializeLanguage('zh-CN');
+  const targetProject = {
+    id: 'proj-guide',
+    name: 'shiyan-parents-guide',
+    canonical_path: '/Users/dev/shiyan-parents-guide',
+  };
+  const existing = [
+    {
+      id: 'svc-fe',
+      name: 'frontend',
+      working_directory: '/Users/dev/shiyan-parents-guide/frontend',
+      executable: 'npm',
+      args: ['run', 'dev'],
+      shell_mode: false,
+      expected_ports: [3062],
+    },
+  ];
+  const promptZh = projectServiceDiscoveryPrompt({ project: targetProject, services: existing });
+  assert.ok(promptZh.includes('project: shiyan-parents-guide (/Users/dev/shiyan-parents-guide)'));
+  assert.ok(promptZh.includes('project_id: "proj-guide"'));
+  assert.ok(promptZh.includes('DevNook 中已登记的服务（请保留，不要重复创建）：'));
+  assert.ok(
+    promptZh.includes(
+      '- frontend (service_id: "svc-fe", cwd: ./frontend, command: npm "run" "dev", ports: 3062)',
+    ),
+  );
+  assert.ok(promptZh.includes('--dry-run'));
+  assert.ok(promptZh.includes('不要读取 .env'));
+
+  const emptyZh = projectServiceDiscoveryPrompt({ project: targetProject, services: [] });
+  assert.ok(emptyZh.includes('DevNook 中当前尚未登记任何服务。'));
+  assert.ok(!emptyZh.includes('DevNook 中已登记的服务'));
+
+  initializeLanguage('en-US');
+  const promptEn = projectServiceDiscoveryPrompt({ project: targetProject, services: existing });
+  assert.ok(promptEn.includes('Use devnook-register to complete the local service configurations'));
+  assert.ok(promptEn.includes('Services already registered in DevNook'));
+  assert.ok(promptEn.includes('--dry-run'));
+  initializeLanguage('zh-CN');
+});
+
+test('service pickers identify projects, duplicate names and configurations sharing a directory', () => {
+  const projects = [
+    { id: 'a', name: 'Alpha', canonical_path: '/a' },
+    { id: 'b', name: 'Beta', canonical_path: '/b' },
+  ];
+  const services = [
+    ['a1', 'a', '/a/one'],
+    ['a2', 'a', '/a/two'],
+    ['a3', 'a', '/a/two'],
+    ['b1', 'b', '/b'],
+  ].map(([id, project_id, working_directory]) => ({
+    definition: { id, project_id, name: 'api', working_directory },
+  }));
+  const labels = serviceChoiceLabels(services, projects);
+  assert.equal(labels.get('b1'), 'Beta / api');
+  assert.equal(labels.get('a1'), 'Alpha / api · ./one');
+  assert.notEqual(labels.get('a2'), labels.get('a3'));
+  projects[1].name = 'Alpha';
+  assert.match(serviceChoiceLabels(services, projects).get('b1'), / · \/b$/);
 });

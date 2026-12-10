@@ -3,10 +3,10 @@ export const origin = 'https://acorn2.github.io';
 export const basePath = '/devnook/';
 
 export const demos = {
-  projects: { file: '01-scan-and-import', seconds: 19 },
-  services: { file: '02-start-and-read-logs', seconds: 19 },
-  ports: { file: '03-find-process-by-port', seconds: 14 },
-  plans: { file: '04-start-services-in-order', seconds: 17 },
+  projects: { file: '01-scan-and-import', seconds: 17 },
+  services: { file: '02-start-and-read-logs', seconds: 15 },
+  ports: { file: '03-find-process-by-port', seconds: 17 },
+  plans: { file: '04-start-services-in-order', seconds: 11 },
 };
 
 export const content = {
@@ -23,11 +23,12 @@ export const content = {
     theme: ['切换到暗色', '切换到浅色'],
     start: '开始使用',
     demoHeading: '实操短片',
-    demoIntro: '每段不到 20 秒，用演示项目一步步操作。',
+    featuredDemo: '预览端口排查',
+    demoIntro: '用同一个演示项目走完四项操作。播放器提供中英文字幕。',
     demoLabels: {
       projects: '扫描导入项目',
       services: '启动服务与查看日志',
-      ports: '从端口定位进程',
+      ports: '从端口 3001 找到服务日志',
       plans: '按依赖顺序启动服务',
     },
     demoDuration: '{seconds} 秒',
@@ -49,18 +50,19 @@ export const content = {
     preview: '应用界面预览',
     previewZoom: '查看完整应用截图（新窗口）',
     previewFull: '查看原图',
-    previewNote: '项目库 / 演示数据',
-    previewAlt: 'DevNook 项目库：按分类组织本地工程，显示技术栈、实际服务监听与打开编辑器入口',
+    previewNote: '单项目导入后的启动建议 / 演示数据',
+    previewAlt:
+      '导入 Meridian Shop 后，左侧列出 API 和前端的启动建议，右侧可核对 Meridian API 的命令与目录',
     previewThemes: ['浅色界面', '暗色界面'],
     workflowEyebrow: '第一次使用',
     workflowTitle: '从一个代码目录开始。',
-    workflowIntro: '无需先配置 AI 助手。桌面应用就能完成项目导入与服务管理。',
+    workflowIntro: '跟着 Meridian Shop 的例子，从导入项目走到第一条请求日志。',
     steps: [
       {
         number: '01',
         label: '导入',
         title: '扫描并选择项目',
-        body: '选择代码目录，核对候选项目和内部组件，勾选需要的工程后导入。',
+        body: '选择代码目录，在候选列表中核对项目与组件。只导入 Meridian Shop，界面会直接进入它的服务页。',
         detail: '选目录 → 预览候选 → 导入项目',
         tags: ['只读扫描', '不执行项目命令'],
       },
@@ -68,7 +70,7 @@ export const content = {
         number: '02',
         label: '配置',
         title: '核对启动命令',
-        body: '进入项目服务页，采用识别到的启动建议，或补充命令。高级参数按需展开，确认后再执行。',
+        body: '选中 Meridian API 的启动建议，核对命令和运行目录。保存配置后，单独确认启动。',
         detail: '打开项目 → 保存配置 → 确认启动',
         tags: ['配置与执行分开', '冲突先阻断'],
       },
@@ -76,8 +78,8 @@ export const content = {
         number: '03',
         label: '使用',
         title: '看日志，查实际监听',
-        body: '在服务详情查看输出与运行记录，打开可用地址。遇到端口占用，就去端口管理查看对应进程。',
-        detail: '查看运行 → 打开浏览器 / 排查端口',
+        body: '在服务详情看请求日志。遇到端口占用，搜索实际端口即可从托管监听回到对应的服务和日志。',
+        detail: '搜索端口 → 选中托管监听 → 查看日志',
         tags: ['实际 TCP 监听', '历史运行日志'],
       },
     ],
@@ -160,8 +162,7 @@ export const content = {
       '本页主要内容无需 JavaScript。源码与使用文档可直接访问；发布状态请查看 GitHub Releases。',
     featuresEyebrow: '功能与实际界面',
     featuresTitle: '从找到工程，到看清它怎么运行。',
-    featuresIntro:
-      '看实操短片，了解如何导入项目、启动服务和排查端口。示例均使用演示数据；安装包功能以对应版本的发布说明为准。',
+    featuresIntro: '截图和短片均录自 v0.1.12 的桌面界面，使用演示项目。',
     features: [
       {
         id: 'projects',
@@ -171,7 +172,7 @@ export const content = {
         bullets: [
           '导入后按名称、路径、技术栈或监听状态查找，支持收藏、分类与批量分类。',
           '紧凑列表、卡片、表格按习惯切换；用 VS Code、Cursor、JetBrains 等已安装应用打开。',
-          '技术栈使用彩色标签；同一项目的图标和实际端口保持一致配色，跨页面更容易辨认。',
+          '单个项目导入后直接查看服务建议。批量导入后先显示本次选中的项目。',
         ],
         note: '扫描与导入都不会执行项目命令；非标准目录可以选择深度补扫。',
       },
@@ -191,8 +192,8 @@ export const content = {
       {
         id: 'tray',
         scene: 'tray',
-        imageWidth: 340,
-        imageHeight: 214,
+        imageWidth: 360,
+        imageHeight: 298,
         label: '03 / 菜单栏快捷面板',
         title: '不切回主窗口，\n也能核对服务。',
         body: '点击 macOS 菜单栏的 N 图标，集中查看运行中、异常及收藏项目的服务。单服务项目直接一行，多服务项目才显示分组标题。',
@@ -203,17 +204,17 @@ export const content = {
         ],
         note: '启动与重启仍进入主窗口确认。关闭窗口后可从菜单栏恢复，退出应用也不会停止已运行的服务。',
         caption: '菜单栏面板 · 单行服务、实际端口与必要操作 / 演示数据',
-        alt: '紧凑菜单栏面板以七行展示项目、实际端口和状态，仅两个已确认网页入口显示浏览器按钮',
+        alt: '菜单栏按 Meridian Shop 分组显示 API、数据库和前端的实际端口，前端旁有浏览器按钮',
       },
       {
         id: 'ports',
         label: '04 / 端口与进程',
-        title: '端口被占用时，先看清是谁。',
-        body: '从 TCP 监听端口定位进程，查看命令、工作目录、启动时间与项目归属。区分 DevNook 托管和外部启动，再决定下一步操作。',
+        title: '从占用的端口，找到那条请求日志。',
+        body: '搜索 3001，选中 Meridian Shop 的托管监听。点击「查看服务与日志」，在 Meridian API 的日志里找到 GET /api/products。',
         bullets: [
           '按端口、PID、命令或项目路径搜索，组合项目、地址族、运行时等筛选。',
           'IPv4 / IPv6 与多地址合并展示；项目关联保留本次进程身份。',
-          '悬停端口不再弹出整段命令。长命令默认显示四行，可展开、收起或复制完整内容。',
+          '返回时保留搜索词、筛选和选中的进程，方便继续排查。',
         ],
         note: '颜色辅助识别，状态以文字与实际快照为准。未检测到监听不等于项目已停止；身份未知的进程保持只读。',
       },
@@ -224,7 +225,7 @@ export const content = {
         body: '把已登记的服务组成启动方案。入口可以来自多个项目，依赖会自动展开，等待上游就绪后再启动下游。',
         bullets: [
           '执行前查看完整计划、命令、目录与就绪条件，再确认启动。',
-          '复用原本运行的服务；失败或取消时，仅回滚本次新增的运行。',
+          '失败时可直接查看对应实例的日志。停止未完成时，重新核对需要停止和保留的实例，再确认重试。',
         ],
         note: '启动方案位于“服务管理”内。保存方案只保存配置，不会启动服务。',
       },
@@ -232,7 +233,7 @@ export const content = {
     taskLinks: [
       ['#projects', '找回一个项目', '扫描、分类，再用惯用编辑器打开。'],
       ['#services', '准备开发环境', '复用命令，查看服务状态与日志。'],
-      ['#ports', '排查一次端口占用', '从监听找到进程、目录与项目。'],
+      ['#ports', '排查一次端口占用', '从托管监听进入服务日志，再回到原搜索。'],
     ],
     cliLabel: '终端查询示例',
     cliNote: '在源码目录构建 CLI 后运行；也可使用可执行文件的绝对路径。',
@@ -250,11 +251,12 @@ export const content = {
     theme: ['Switch to dark mode', 'Switch to light mode'],
     start: 'Get started',
     demoHeading: 'Quick demos',
-    demoIntro: 'Each clip is under 20 seconds. The app is shown in Chinese, with English captions.',
+    featuredDemo: 'Preview the port walkthrough',
+    demoIntro: 'Four walkthroughs use the same sample project. English captions are enabled here.',
     demoLabels: {
       projects: 'Scan and import a project',
       services: 'Start a service and read logs',
-      ports: 'Trace a port to its process',
+      ports: 'Follow port 3001 to its service log',
       plans: 'Start services in dependency order',
     },
     demoDuration: '{seconds} sec',
@@ -276,20 +278,20 @@ export const content = {
     preview: 'App preview',
     previewZoom: 'Open full-size app screenshot (new tab)',
     previewFull: 'Full size',
-    previewNote: 'Project library / Demo data',
+    previewNote: 'Launch suggestions after import / Demo data',
     previewAlt:
-      'DevNook project library grouped by category, with stacks, service listeners, favorites, and editor shortcuts',
+      'Meridian Shop after import, showing API and frontend suggestions beside the command and working directory for Meridian API',
     previewThemes: ['Light appearance', 'Dark appearance'],
     workflowEyebrow: 'FIRST STEPS',
     workflowTitle: 'Start with one code directory.',
     workflowIntro:
-      'The desktop app handles project imports and services. AI assistant setup is optional.',
+      'Follow Meridian Shop from the first import to the first request in its service log.',
     steps: [
       {
         number: '01',
         label: 'IMPORT',
         title: 'Scan and choose projects',
-        body: 'Select a code directory. Review the candidates and components, then import the projects you want.',
+        body: 'Choose a code folder and review its projects and components. Import Meridian Shop on its own to open its services.',
         detail: 'Directory → Candidate preview → Import',
         tags: ['Read-only scanning', 'No project commands'],
       },
@@ -297,7 +299,7 @@ export const content = {
         number: '02',
         label: 'CONFIGURE',
         title: 'Review the launch command',
-        body: 'Open a project’s services. Use a detected suggestion or enter a command. Expand advanced settings when needed, then confirm execution.',
+        body: 'Select the Meridian API suggestion. Check its command and working directory, save the configuration, then confirm the start.',
         detail: 'Open project → Save config → Confirm start',
         tags: ['Saving does not run commands', 'Conflicts block startup'],
       },
@@ -305,8 +307,8 @@ export const content = {
         number: '03',
         label: 'USE',
         title: 'Read logs and actual listeners',
-        body: 'Inspect output and run history, then open an available address. Investigate port conflicts in the Ports view.',
-        detail: 'Inspect run → Open browser / Trace port',
+        body: 'Read request logs in service details. If a port is occupied, search for it in Ports and follow its managed listener back to the service and its logs.',
+        detail: 'Search port → Select listener → Read logs',
         tags: ['Actual TCP listeners', 'Historical logs'],
       },
     ],
@@ -402,7 +404,7 @@ export const content = {
     featuresEyebrow: 'FEATURES, ON SCREEN',
     featuresTitle: 'From finding a project to knowing how it runs.',
     featuresIntro:
-      'Watch short demos to learn how to import projects, start services, and investigate ports. All examples use demo data; check the release notes for the features in your installer.',
+      'These clips and screenshots show the v0.1.12 desktop interface with sample data.',
     features: [
       {
         id: 'projects',
@@ -412,7 +414,7 @@ export const content = {
         bullets: [
           'Search by name, path, stack, or listening status. Use favorites, categories, and bulk categorization.',
           'Choose a compact list, cards, or a table. Open projects in installed apps such as VS Code, Cursor, and JetBrains IDEs.',
-          'Colored stack labels and consistent project colors connect project icons with actual ports across views.',
+          'A single import opens the project’s services and suggestions. A batch import shows the projects in that batch.',
         ],
         note: 'Scanning and importing execute no project commands. Use a deeper scan for nonstandard layouts.',
       },
@@ -432,8 +434,8 @@ export const content = {
       {
         id: 'tray',
         scene: 'tray',
-        imageWidth: 340,
-        imageHeight: 214,
+        imageWidth: 360,
+        imageHeight: 298,
         label: '03 / MENU BAR ACCESS',
         title: 'Check services without switching windows.',
         body: 'Click the N icon in the macOS menu bar for running services, services needing attention, and services in favorite projects. Single-service projects use one row; only multiple services need a project heading.',
@@ -444,17 +446,17 @@ export const content = {
         ],
         note: 'Start and restart still open confirmation in the main window. Reopen a closed window from the menu bar; quitting the GUI leaves running services active.',
         caption: 'Menu bar panel · Compact services, actual ports and controls / Demo data',
-        alt: 'Compact menu bar panel with seven project rows, actual ports and status, with browser icons on only two confirmed page entries',
+        alt: 'Menu bar panel showing Meridian Shop’s API, database, and frontend ports together, with a browser button for the frontend',
       },
       {
         id: 'ports',
         label: '04 / PORTS & PROCESSES',
-        title: 'A port is occupied. See what is behind it.',
-        body: 'Trace a TCP listener to its process. Inspect the command, working directory, start time, and project ownership. Distinguish managed and externally started processes before acting.',
+        title: 'From an occupied port to a request in the log.',
+        body: 'Search for 3001 and select the managed Meridian Shop listener. Choose “View service and logs” to find GET /api/products in the Meridian API log.',
         bullets: [
           'Search ports, PIDs, commands, or paths. Combine project, address family, runtime, and other filters.',
           'Group IPv4, IPv6, and multiple addresses. Project associations retain the current process identity.',
-          'Port hover stays clear. Long commands show four lines by default, with expand, collapse, and full-command copy.',
+          'Return to Ports with your search, filters, and selected process still in place.',
         ],
         note: 'Color helps identify projects; text and current snapshots describe state. No detected listener does not mean a project has stopped. Unknown processes stay read-only.',
       },
@@ -465,7 +467,7 @@ export const content = {
         body: 'Combine registered services into a startup plan. Entry services can span projects. Dependencies expand automatically, and downstream services wait for upstream readiness.',
         bullets: [
           'Review the full plan, commands, directories, and readiness checks before confirming.',
-          'Reuse existing services. Failure or cancellation rolls back only runs created by this attempt.',
+          'Open the failed run’s logs. If a stop is incomplete, review which instances will stop and which will keep running before retrying.',
         ],
         note: 'Startup plans live inside Services. Saving a plan stores configuration without launching services.',
       },
@@ -473,7 +475,11 @@ export const content = {
     taskLinks: [
       ['#projects', 'Find a project', 'Discover, organize, and open it in your editor.'],
       ['#services', 'Prepare your environment', 'Reuse commands. See service state and logs.'],
-      ['#ports', 'Investigate an occupied port', 'Trace its process, directory, and project.'],
+      [
+        '#ports',
+        'Investigate an occupied port',
+        'Open the managed service log and return to your search.',
+      ],
     ],
     cliLabel: 'Terminal query examples',
     cliNote:

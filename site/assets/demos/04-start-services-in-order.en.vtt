@@ -1,10 +1,13 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:03.853 line:77%
-Running several services? Save the sequence as a startup plan.
+00:00:00.000 --> 00:00:01.693 line:87%
+Open the Meridian startup plan.
 
-00:00:03.853 --> 00:00:11.342 line:77%
-Review the order before confirming: Notes Web waits for Notes API to be ready.
+00:00:01.693 --> 00:00:05.063 line:87%
+Review the dependency order and reuse the ready database.
 
-00:00:11.342 --> 00:00:16.598 line:77%
-Both services are ready. Reuse the same plan next time.
+00:00:05.063 --> 00:00:08.364 line:87%
+Confirm to start the API, then the frontend.
+
+00:00:08.364 --> 00:00:10.958 line:87%
+All three services are ready.

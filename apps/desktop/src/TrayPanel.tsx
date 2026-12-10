@@ -250,6 +250,7 @@ export default function TrayPanel() {
       !dataReady ||
       entry.unavailable ||
       entry.destination.kind !== 'managed' ||
+      !entry.runId ||
       !['STARTING', 'RUNNING', 'READY'].includes(entry.state || '')
     )
       return;
@@ -257,7 +258,7 @@ export default function TrayPanel() {
     setBusy('stop:' + entry.key);
     setActionError('');
     try {
-      await call('stop_service', { id: entry.destination.id });
+      await call('stop_service', { id: entry.destination.id, runId: entry.runId });
       setReload((value) => value + 1);
     } catch (error) {
       report(error);
@@ -436,6 +437,7 @@ export default function TrayPanel() {
                       const canStop =
                         !unavailable &&
                         !entry.external &&
+                        !!entry.runId &&
                         ['STARTING', 'RUNNING', 'READY'].includes(entry.state || '');
                       const state =
                         !snapshot.portsAvailable && entry.external

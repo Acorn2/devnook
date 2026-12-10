@@ -34,7 +34,7 @@ pnpm site:preview
 | `scripts/build-site.mjs`         | 生成两种语言的 HTML、静态资源与 sitemap      |
 | `.github/workflows/pages.yml`    | 静态构建、检查及 GitHub Pages 部署           |
 
-截图和实操短片均使用隔离演示数据，不包含用户真实项目或进程。短片和封面随静态站点构建，英文页额外提供 WebVTT 字幕；发布时请一并检查两种语言的 `#demos` 和视频资源。官网展示终端只读查询示例和 Agent Skill 使用说明。主题偏好独立保存在 `devnook.site.appearance`；不加载第三方字体或统计脚本。
+截图和实操短片均使用隔离演示数据，不包含用户真实项目或进程。四段短片共用当前桌面界面的中文画面，两个语言页面各自使用本地化封面并默认启用对应的 WebVTT 字幕。发布时检查首屏的 `#demo-ports`、短片目录 `#demos`、两种字幕以及静态视频资源。官网展示终端只读查询示例和 Agent Skill 使用说明。主题偏好独立保存在 `devnook.site.appearance`；不加载第三方字体或统计脚本。
 
 ## GitHub Pages 设置
 

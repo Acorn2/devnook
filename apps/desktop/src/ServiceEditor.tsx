@@ -4,7 +4,7 @@ import { call } from './api';
 import { Modal } from './components';
 import { t } from './i18n';
 import Select from './Select';
-import { splitSensitiveEnvLines } from './ServicePresentation';
+import { serviceChoiceLabels, splitSensitiveEnvLines } from './ServicePresentation';
 import type { Project, ReadinessKind, ServiceDefinition, ServiceView } from './types';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -68,6 +68,7 @@ export default function ServiceEditor({
       return next;
     });
   }
+  const labels = serviceChoiceLabels(services, projects);
   const form = (
     <form
       onInvalidCapture={(event) => {
@@ -128,6 +129,39 @@ export default function ServiceEditor({
             {t(error)}
           </div>
         )}
+        <div className="form-row">
+          <div className="form-field">
+            <label htmlFor="service-project">{t('所属项目')}</label>
+            <Select
+              id="service-project"
+              aria-label={t('所属项目')}
+              value={edit.project_id}
+              disabled={inline || projectLocked || !!initial.id}
+              required
+              placeholder={t('选择所属项目')}
+              options={projects.map((project) => ({
+                value: project.id,
+                label: projects.some((p) => p.id !== project.id && p.name === project.name)
+                  ? project.name + ' · ' + project.canonical_path
+                  : project.name,
+              }))}
+              onValueChange={(projectId) => {
+                const p = projects.find((p) => p.id === projectId);
+                setEdit({
+                  ...edit,
+                  project_id: projectId,
+                  runtime_type:
+                    p?.project_type === 'JAVA'
+                      ? 'JAVA'
+                      : p?.project_type === 'PYTHON'
+                        ? 'PYTHON'
+                        : 'NODE',
+                  working_directory: p?.canonical_path || '',
+                });
+              }}
+            />
+          </div>
+        </div>
         <label>
           {t('服务名称')}
           <input
@@ -157,28 +191,6 @@ export default function ServiceEditor({
         <details className="service-advanced">
           <summary>{t('高级设置')}</summary>
           <div className="form-stack">
-            <div className="form-row">
-              <div className="form-field">
-                <label htmlFor="service-project">{t('所属项目')}</label>
-                <Select
-                  id="service-project"
-                  aria-label={t('所属项目')}
-                  value={edit.project_id}
-                  disabled={inline || projectLocked || !!initial.id}
-                  required
-                  placeholder={t('选择所属项目')}
-                  options={projects.map((project) => ({ value: project.id, label: project.name }))}
-                  onValueChange={(projectId) => {
-                    const p = projects.find((p) => p.id === projectId);
-                    setEdit({
-                      ...edit,
-                      project_id: projectId,
-                      working_directory: p?.canonical_path || '',
-                    });
-                  }}
-                />
-              </div>
-            </div>
             <div className="form-row">
               <label>
                 {t('运行类型')}
@@ -221,7 +233,7 @@ export default function ServiceEditor({
                         })
                       }
                     />
-                    {d.name}
+                    {labels.get(d.id)}
                   </label>
                 ))}
               {services.filter((s) => s.definition.id !== edit.id).length === 0 && (

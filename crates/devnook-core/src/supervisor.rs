@@ -505,6 +505,11 @@ impl Core {
         }
         if action == "restart" {
             if let Some(run) = latest.filter(|r| r.state.active()) {
+                validate(definition.clone(), self)?;
+                self.check_launch_inputs(&definition)?;
+                if let Some(reason) = self.launch_blocker(&definition, true)? {
+                    return Err(reason);
+                }
                 self.stop_run(&run)?;
                 let deadline =
                     Instant::now() + Duration::from_secs(definition.stop_grace_seconds + 2);
@@ -525,6 +530,13 @@ impl Core {
         self.start_run(definition, None)
     }
     pub fn stop_service(&self, id: &str) -> Result<ServiceRun, String> {
+        self.stop_service_if_current(id, None)
+    }
+    pub(crate) fn stop_service_if_current(
+        &self,
+        id: &str,
+        run_id: Option<&str>,
+    ) -> Result<ServiceRun, String> {
         let _operation = self
             .supervisor
             .operations
@@ -536,6 +548,9 @@ impl Core {
             .into_iter()
             .next()
             .ok_or("没有运行实例")?;
+        if run_id.is_some_and(|expected| expected != run.id) {
+            return Err("运行实例已改变，请重新确认".into());
+        }
         if !run.state.active() {
             return Ok(run);
         }
@@ -575,28 +590,70 @@ impl Core {
         }
         Ok(())
     }
+    pub(crate) fn check_launch_inputs(&self, definition: &ServiceDefinition) -> Result<(), String> {
+        resolve_program(if definition.shell_mode {
+            "/bin/zsh"
+        } else {
+            &definition.executable
+        })?;
+        for key in &definition.secret_keys {
+            self.supervisor
+                .secrets
+                .get(&format!("{}:{}:{key}", definition.id, definition.revision))?;
+        }
+        Ok(())
+    }
+
+    fn launch_blocker(
+        &self,
+        definition: &ServiceDefinition,
+        restarting: bool,
+    ) -> Result<Option<String>, String> {
+        let services = self.services()?;
+        for id in &definition.dependencies {
+            let dependency = services.iter().find(|view| &view.definition.id == id);
+            if !dependency
+                .and_then(|view| view.current_run.as_ref())
+                .is_some_and(|run| run.state == ServiceState::Ready)
+            {
+                let name = dependency.map_or(id, |view| &view.definition.name);
+                return Ok(Some(format!("依赖 {name} 尚未就绪，请先启动依赖服务")));
+            }
+        }
+        // During a restart only the verified current service can release its own listeners.
+        let listeners = if restarting && !definition.expected_ports.is_empty() {
+            self.ports()?
+        } else {
+            process::list_ports()?
+        };
+        if let Some(binding) = listeners.iter().find(|p| {
+            definition.expected_ports.contains(&p.port)
+                && !(restarting
+                    && p.source == "DEVNOOK"
+                    && p.service_id.as_ref() == Some(&definition.id))
+        }) {
+            return Ok(Some(format!(
+                "端口 {} 被 PID {}（{}）占用，未启动服务",
+                binding.port, binding.pid, binding.name
+            )));
+        }
+        let reserved = services.iter().find(|view| {
+            view.definition.id != definition.id
+                && view.current_run.as_ref().is_some_and(|r| r.state.active())
+                && view
+                    .definition
+                    .expected_ports
+                    .iter()
+                    .any(|p| definition.expected_ports.contains(p))
+        });
+        Ok(reserved.map(|v| format!("预期端口已由服务 {} 的活动运行保留", v.definition.name)))
+    }
     pub(crate) fn start_run(
         &self,
         definition: ServiceDefinition,
         workspace_run_id: Option<String>,
     ) -> Result<ServiceRun, String> {
         let definition = validate(definition, self)?;
-        for dependency in &definition.dependencies {
-            if !self
-                .service_history(dependency)?
-                .first()
-                .is_some_and(|r| r.state == ServiceState::Ready)
-            {
-                let run = store::failed_run(
-                    &definition,
-                    ServiceState::Blocked,
-                    format!("依赖 {dependency} 尚未 READY，请通过工作区顺序启动"),
-                    String::new(),
-                );
-                store::save_run(&*self.db.lock().map_err(|_| "项目库锁异常")?, &run)?;
-                return Ok(run);
-            }
-        }
         if self
             .service_history(&definition.id)?
             .first()
@@ -604,28 +661,7 @@ impl Core {
         {
             return Err("服务已有活动运行".into());
         }
-        let conflict = process::list_ports()?
-            .into_iter()
-            .find(|p| definition.expected_ports.contains(&p.port));
-        let reserved = self.services()?.into_iter().find(|view| {
-            view.current_run.as_ref().is_some_and(|r| r.state.active())
-                && view
-                    .definition
-                    .expected_ports
-                    .iter()
-                    .any(|p| definition.expected_ports.contains(p))
-        });
-        if let Some(message) = conflict
-            .map(|p| {
-                format!(
-                    "端口 {} 被 PID {}（{}）占用，未启动服务",
-                    p.port, p.pid, p.name
-                )
-            })
-            .or_else(|| {
-                reserved.map(|v| format!("预期端口已由服务 {} 的活动运行保留", v.definition.name))
-            })
-        {
+        if let Some(message) = self.launch_blocker(&definition, false)? {
             let run = store::failed_run(&definition, ServiceState::Blocked, message, String::new());
             store::save_run(&*self.db.lock().map_err(|_| "项目库锁异常")?, &run)?;
             return Ok(run);

@@ -50,6 +50,7 @@ import {
   groupServiceDrafts,
   groupServicesByProject,
   pendingServiceDrafts,
+  projectServiceDiscoveryPrompt,
   serviceFailureRepairPrompt,
 } from './ServicePresentation';
 import Select from './Select';
@@ -59,6 +60,7 @@ import {
   ExternalProcessDetail,
   ListeningPorts,
   PortSummary,
+  observeExternalStop,
   ProcessAssignment,
 } from './ServicePorts';
 import type {
@@ -72,8 +74,6 @@ import type {
   ServiceState,
   ServiceView,
   StopPreview,
-  ProcessDetail,
-  ExternalStopOutcome,
   ExternalServiceConfiguration,
   ExternalServiceHandoffPreview,
 } from './types';
@@ -141,6 +141,8 @@ export default function ServicesPage({
   refreshPorts,
   disabled,
   projectId,
+  portServiceId,
+  returnToPorts,
   back,
   editProject,
   updateProject,
@@ -162,6 +164,8 @@ export default function ServicesPage({
   refreshPorts: () => Promise<void>;
   disabled: boolean;
   projectId: string;
+  portServiceId?: string;
+  returnToPorts?: () => void;
   back: () => void;
   editProject: (project: Project) => void;
   updateProject: (project: Project) => Promise<void>;
@@ -174,7 +178,7 @@ export default function ServicesPage({
 }) {
   const [services, setServices] = useState<ServiceView[]>([]);
   const [servicesLoaded, setServicesLoaded] = useState(false);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(portServiceId || '');
   const [filter, setFilter] = useState(projectId);
   const [query, setQuery] = useState('');
   const [launchableOpen, setLaunchableOpen] = useState<boolean | null>(null);
@@ -204,8 +208,16 @@ export default function ServicesPage({
       projects.find((p) => p.id === definition.project_id),
       !!project,
     );
-  const [drafts, setDrafts] = useState<ServiceDraft[]>([]);
-  const [draftError, setDraftError] = useState('');
+  const draftProject = projects.find((p) => p.id === filter);
+  const [draftResult, setDraftResult] = useState<{
+    projectId: string;
+    values: ServiceDraft[];
+    error?: string;
+  } | null>(null);
+  const currentDrafts = draftResult?.projectId === filter ? draftResult : null;
+  const drafts = currentDrafts?.values || [];
+  const draftError = currentDrafts?.error;
+  const loadingDrafts = !!filter && !disabled && !currentDrafts;
   const [assignment, setAssignment] = useState<{ pid: number | null } | null>(null);
   const portsAvailable = !!lastRefresh && !portError;
   const externalIdentity = (bindings: PortBinding[]) =>
@@ -246,21 +258,20 @@ export default function ServicesPage({
     );
   const externalView = external.find((bindings) => selected === `external:${bindings[0].pid}`);
   useEffect(() => {
-    setDrafts([]);
-    setDraftError('');
-    if (!projectId || disabled) return;
+    setDraftResult(null);
+    if (!filter || disabled) return;
     let cancelled = false;
-    call<ServiceDraft[]>('service_drafts', { projectId })
+    call<ServiceDraft[]>('service_drafts', { projectId: filter })
       .then((values) => {
-        if (!cancelled) setDrafts(values);
+        if (!cancelled) setDraftResult({ projectId: filter, values });
       })
       .catch((e) => {
-        if (!cancelled) setDraftError(message(e));
+        if (!cancelled) setDraftResult({ projectId: filter, values: [], error: message(e) });
       });
     return () => {
       cancelled = true;
     };
-  }, [projectId, disabled]);
+  }, [filter, disabled]);
   const refreshing = useRef(false);
   const serviceVersion = useRef(0);
   const refresh = useCallback(async () => {
@@ -393,7 +404,7 @@ export default function ServicesPage({
   const { primaryDrafts, otherDrafts } = groupServiceDrafts(
     pending,
     drafts,
-    project?.canonical_path,
+    draftProject?.canonical_path,
   );
   const firstDraft = primaryDrafts[0] ?? otherDrafts[0];
   const keyOf = (draft: ServiceDraft) => 'draft:' + draft.definition.working_directory;
@@ -421,10 +432,15 @@ export default function ServicesPage({
     needsAttention[0]?.definition.id ||
     (showLaunchable ? launchable[0]?.definition.id : '') ||
     (firstDraft ? keyOf(firstDraft) : '');
+  const missingPortService =
+    !!portServiceId &&
+    selected === portServiceId &&
+    servicesLoaded &&
+    !services.some((service) => service.definition.id === portServiceId);
   useEffect(() => {
-    if (!projectId && !servicesLoaded) return;
+    if (!servicesLoaded || missingPortService) return;
     if (!view && !draft && !externalView) setSelected(firstSelection);
-  }, [projectId, servicesLoaded, view, draft, externalView, firstSelection]);
+  }, [missingPortService, servicesLoaded, view, draft, externalView, firstSelection]);
   useEffect(() => {
     setRunChoice('latest');
     setHistory([]);
@@ -508,10 +524,27 @@ export default function ServicesPage({
       setCopyingDiagnostic(false);
     }
   }
+  async function copyDiscoveryForAi(target: Project) {
+    try {
+      if (!navigator.clipboard) throw new Error(t('无法访问剪贴板，请手动选择文字复制。'));
+      const prompt = projectServiceDiscoveryPrompt({
+        project: target,
+        services: services
+          .filter((v) => v.definition.project_id === target.id)
+          .map((v) => v.definition),
+      });
+      await navigator.clipboard.writeText(prompt);
+      notify(t('已复制补全指令，可粘贴给项目中的 AI 助手'));
+    } catch (error) {
+      report(error);
+    }
+  }
   async function stop(target: ServiceView) {
+    if (!target.current_run) return;
     setBusy(true);
     try {
-      await call('stop_service', { id: target.definition.id });
+      await call('stop_service', { id: target.definition.id, runId: target.current_run.id });
+      notify(t('已请求正常停止，请以进程组实际退出状态为准'));
       await refresh();
     } catch (e) {
       report(e);
@@ -535,38 +568,6 @@ export default function ServicesPage({
     } finally {
       setBusy(false);
     }
-  }
-  async function observeExternalStop(previous: ProcessDetail, requestedAtMs: number) {
-    const outcome = await call<ExternalStopOutcome>('observe_external_service_stop', {
-      previous,
-      requestedAtMs,
-    }).catch(() => ({ status: 'unverified' as const }));
-    switch (outcome.status) {
-      case 'reappeared':
-        notify(
-          outcome.launchd_job
-            ? t('原进程（PID {{0}}）已退出。macOS 后台任务 {{1}} 已启动新进程（PID {{2}}）。', [
-                previous.pid,
-                outcome.launchd_job,
-                outcome.pid,
-              ])
-            : t('原进程（PID {{0}}）已退出。同一服务的新进程（PID {{1}}）正在监听原地址。', [
-                previous.pid,
-                outcome.pid,
-              ]),
-        );
-        break;
-      case 'exited':
-        notify(t('原进程（PID {{0}}）已退出。', [previous.pid]));
-        break;
-      case 'still_running':
-        notify(t('已发送停止信号。原进程（PID {{0}}）在观察结束时仍在运行。', [previous.pid]));
-        break;
-      case 'unverified':
-        notify(t('已发送停止信号，暂时无法核实进程（PID {{0}}）是否退出。', [previous.pid]));
-        break;
-    }
-    await refreshPorts();
   }
   async function prepareHandoff(definition: ServiceDefinition, pid: number) {
     setBusy(true);
@@ -832,12 +833,12 @@ export default function ServicesPage({
     <section className="services-page">
       <header className="service-management-header">
         <div className="project-service-context">
-          {project && (
+          {(project || returnToPorts) && (
             <button
               className="icon-button"
-              aria-label={t('返回项目列表')}
-              title={t('返回项目列表')}
-              onClick={back}
+              aria-label={returnToPorts ? t('返回端口搜索结果') : t('返回项目列表')}
+              title={returnToPorts ? t('返回端口搜索结果') : t('返回项目列表')}
+              onClick={returnToPorts || back}
             >
               <ArrowLeft size={15} />
             </button>
@@ -918,7 +919,7 @@ export default function ServicesPage({
         <button
           className="button primary"
           disabled={disabled || !projects.length}
-          onClick={() => setEditing(fresh(projects.find((p) => p.id === filter) || projects[0]))}
+          onClick={() => setEditing(fresh(projects.find((p) => p.id === filter)))}
         >
           <Plus size={16} />
           {t('添加服务')}
@@ -952,14 +953,21 @@ export default function ServicesPage({
             <span>{projectId ? t('服务配置') : t('运行中的托管服务')}</span>
             <span>{projectId ? visible.length : running.length}</span>
           </div>
+          {loadingDrafts && (
+            <p className="field-hint" role="status">
+              {t('正在读取启动建议…')}
+            </p>
+          )}
           {servicesLoaded &&
+            !loadingDrafts &&
+            !draftError &&
             !fetchError &&
             !visible.length &&
             !pending.length &&
-            (projectId || !external.length) && (
+            !external.length && (
               <div className="service-empty">
                 <SquareTerminal size={29} strokeWidth={1.2} />
-                {!projectId && query.trim() ? (
+                {query.trim() ? (
                   <p>{t('没有匹配的服务')}</p>
                 ) : (
                   <>
@@ -1076,6 +1084,30 @@ export default function ServicesPage({
               </div>
             </>
           )}
+          {project && (
+            <div className="service-ai-discover-card">
+              <p className="service-ai-discover-hint">
+                {t('自动扫描有遗漏？让项目中的 AI 助手按目录与文档补全前后端服务配置。')}
+              </p>
+              <div className="service-ai-discover-actions">
+                <button
+                  type="button"
+                  className="button secondary small service-ai-discover-btn"
+                  onClick={() => void copyDiscoveryForAi(project)}
+                >
+                  <Sparkles size={13} />
+                  {t('复制给 AI 补全服务')}
+                </button>
+                <button
+                  type="button"
+                  className="text-button service-ai-discover-link"
+                  onClick={openIntegrations}
+                >
+                  {t('未安装 Skill？')}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
         <div
           className={
@@ -1125,7 +1157,9 @@ export default function ServicesPage({
           ) : !view ? (
             <div className="process-placeholder">
               <SquareTerminal size={35} strokeWidth={1.2} />
-              <h3>{t('选择左侧服务')}</h3>
+              <h3>
+                {missingPortService ? t('服务配置已不存在，请重新选择。') : t('选择左侧服务')}
+              </h3>
               <p>
                 {t('查看启动命令、运行状态和日志，')}
                 <br />
@@ -1180,18 +1214,7 @@ export default function ServicesPage({
                             !active(view.current_run?.state) ||
                             view.current_run?.state === 'UNKNOWN'
                           }
-                          onClick={async () => {
-                            setBusy(true);
-                            try {
-                              await call('stop_service', { id: view.definition.id });
-                              notify(t('已请求正常停止，请以进程组实际退出状态为准'));
-                              await refresh();
-                            } catch (e) {
-                              report(e);
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
+                          onClick={() => void stop(view)}
                         >
                           <Square size={11} fill="currentColor" />
                           {t('停止')}
@@ -1593,7 +1616,9 @@ export default function ServicesPage({
                   externalStop.process.pid,
                 ]),
               );
-              void observeExternalStop(externalStop.process, requestedAtMs);
+              void observeExternalStop(externalStop.process, requestedAtMs)
+                .then(notify)
+                .then(refreshPorts);
             } catch (e) {
               report(e);
             } finally {
@@ -1645,7 +1670,7 @@ export default function ServicesPage({
               setConfirmation(null);
               notify(
                 run.state === 'BLOCKED'
-                  ? t('启动被端口冲突阻断')
+                  ? t(run.error || '启动被阻断')
                   : run.state === 'CRASHED'
                     ? t('本次启动失败，请查看错误原因')
                     : t('操作已提交，状态按实际进程更新'),

@@ -5124,3 +5124,40 @@ main.workbench-page {
   color: var(--muted);
   font-size: 0.74rem;
 }
+.service-ai-discover-card {
+  margin: 0.75rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel-top);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.service-ai-discover-hint {
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.service-ai-discover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+.service-ai-discover-btn {
+  color: var(--accent);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+}
+.service-ai-discover-btn:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.service-ai-discover-link {
+  color: var(--muted);
+  font-size: 0.73rem;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.35rem;
+}

@@ -6,6 +6,7 @@ import type {
   ServiceDraft,
   ServiceState,
   ServiceView,
+  WorkspaceRun,
 } from './types';
 
 type ProjectIdentity = Pick<Project, 'name' | 'canonical_path'>;
@@ -16,6 +17,13 @@ export interface ServiceIdentity {
 
 export const serviceIsActive = (state?: ServiceState) =>
   !!state && ['STARTING', 'RUNNING', 'READY', 'STOPPING', 'UNKNOWN'].includes(state);
+
+export function workspaceStopLabel(run?: Pick<WorkspaceRun, 'state' | 'cancel_requested'>) {
+  if (run?.state === 'ROLLBACK_FAILED') return t('重新核对并重试停止…');
+  if (run?.state === 'READY') return t('停止本次运行');
+  if (run?.state === 'STARTING' && !run.cancel_requested) return t('取消并回滚');
+  return null;
+}
 
 const serviceLabels: Record<ServiceState, string> = {
   STOPPED: '已停止',
@@ -209,10 +217,96 @@ export function serviceFailureRepairPrompt({
   return sections.join('\n\n');
 }
 
+export interface ProjectServiceDiscoveryPromptInput {
+  project: Pick<Project, 'id' | 'name' | 'canonical_path'>;
+  services: Pick<
+    ServiceDefinition,
+    'id' | 'name' | 'working_directory' | 'executable' | 'args' | 'shell_mode' | 'expected_ports'
+  >[];
+}
+
+export function projectServiceDiscoveryPrompt({
+  project,
+  services,
+}: ProjectServiceDiscoveryPromptInput) {
+  const headerLines = [
+    `project: ${project.name} (${project.canonical_path})`,
+    `project_id: ${JSON.stringify(project.id)}`,
+  ];
+
+  const existingSection = services.length
+    ? [
+        t('DevNook 中已登记的服务（请保留，不要重复创建）：'),
+        ...services.map((svc) => {
+          const relDir = relativeServiceDirectory(svc.working_directory, project);
+          const ports = svc.expected_ports.length
+            ? `, ports: ${svc.expected_ports.join(', ')}`
+            : '';
+          return `- ${svc.name} (service_id: ${JSON.stringify(svc.id)}, cwd: ${relDir}, command: ${serviceCommandSummary(svc)}${ports})`;
+        }),
+      ].join('\n')
+    : t('DevNook 中当前尚未登记任何服务。');
+
+  const instructions = [
+    t(
+      '请先只读盘点当前项目的所有本地前后端服务与独立 HTML 页面（可检查 package.json、pyproject.toml、.venv、Makefile、README、AGENTS.md、前端代理配置等）；不要读取 .env，不要执行项目代码或自动启动服务。',
+    ),
+    t(
+      '重点补全自动扫描遗漏的服务（例如子目录中的 Python/Go/Java 后端模块或自定义启动脚本），已有服务若配置正确请保持不变，避免创建重复条目；如果前后端需要联动启动，也可顺带建议一个启动方案。',
+    ),
+    t('请先通过 devnook-register --dry-run 展示登记预览，经我确认后再 --apply 保存到 DevNook。'),
+    t(
+      '若尚未安装 devnook-register，可直接列出每个遗漏服务的名称、工作目录、启动命令和预期端口，方便我在 DevNook 中手动添加。',
+    ),
+  ].join('\n');
+
+  return [
+    t('用 devnook-register 补全这个 DevNook 项目的本地服务配置：'),
+    headerLines.join('\n'),
+    existingSection,
+    instructions,
+  ].join('\n\n');
+}
+
 export function relativeServiceDirectory(directory: string, project?: ProjectIdentity) {
   const root = project?.canonical_path;
   if (directory === root) return '.';
   return root && directory.startsWith(root + '/') ? '.' + directory.slice(root.length) : directory;
+}
+
+export function serviceChoiceLabels(services: ServiceView[], projects: Project[]) {
+  const labels = new Map<string, string>();
+  const groups = new Map<string, ServiceDefinition[]>();
+  const byProject = new Map(projects.map((project) => [project.id, project]));
+  for (const { definition } of services) {
+    const name = byProject.get(definition.project_id)?.name || definition.project_id;
+    const label = [name, definition.name].join(' / ');
+    const group = groups.get(label) || [];
+    group.push(definition);
+    groups.set(label, group);
+  }
+  for (const [label, group] of groups) {
+    for (const service of group) {
+      let text = label;
+      if (group.length > 1) {
+        const sameProject = group.every((other) => other.project_id === service.project_id);
+        const directory = relativeServiceDirectory(
+          service.working_directory,
+          sameProject ? byProject.get(service.project_id) : undefined,
+        );
+        text += ' · ' + directory;
+        if (
+          group.some(
+            (other) =>
+              other.id !== service.id && other.working_directory === service.working_directory,
+          )
+        )
+          text += ' · ' + service.id;
+      }
+      labels.set(service.id, text);
+    }
+  }
+  return labels;
 }
 
 export function managedServiceIdentity(

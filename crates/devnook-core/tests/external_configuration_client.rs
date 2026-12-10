@@ -126,6 +126,31 @@ fn legacy_steps(current: Value, drafts: Value) -> Vec<(&'static str, Value)> {
 }
 
 #[test]
+fn guarded_local_actions_fail_closed_on_an_older_v10_core() {
+    with_server(
+        vec![
+            ("prepare_service_restart", unknown()),
+            ("stop_service_run", unknown()),
+            ("remove_project_if_unchanged", unknown()),
+            ("list_projects", ok(projects())),
+        ],
+        Default::default(),
+        |client| {
+            for error in [
+                client.prepare_service_action("web", "restart").unwrap_err(),
+                client.stop_service_run("web", "first-run").unwrap_err(),
+                client
+                    .remove_project_if_unchanged("app", &Default::default())
+                    .unwrap_err(),
+            ] {
+                assert!(error.contains("旧版后台 Core"), "{error}");
+            }
+            assert_eq!(client.projects().unwrap().len(), 1);
+        },
+    );
+}
+
+#[test]
 fn legacy_daemon_preview_uses_only_reads_and_manifest_command() {
     with_server(
         legacy_steps(process(), json!([draft()])),

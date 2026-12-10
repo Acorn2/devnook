@@ -783,6 +783,7 @@ fn node_http_start_restart_logs_and_managed_attribution() {
     let h = Harness::new();
     let port = free_port();
     let mut d = h.definition("node-api", "worker");
+    d.expected_ports = vec![port];
     d.runtime_type = "NODE".into();
     d.executable = supervisor::resolve_program("node")
         .unwrap()
@@ -1037,6 +1038,56 @@ fn descendants_survive_launcher_exit_and_normal_stop_cleans_the_group() {
             .is_empty()
             .then_some(())
     });
+}
+
+#[test]
+fn removal_rechecks_previewed_services_and_archives_atomically() {
+    let h = Harness::new();
+    let service = h.save(h.definition("api", "worker"));
+    let _daemon = daemon(h.temp.path());
+    let client = CoreClient::with_launcher(h.temp.path(), launcher()).unwrap();
+    let stale = client
+        .remove_project_if_unchanged(&h.project_id, &Default::default())
+        .unwrap_err();
+    assert!(stale.contains("服务配置已变化"));
+    assert_eq!(h.core.services().unwrap().len(), 1);
+    let expected = [(service.id.clone(), service.revision)]
+        .into_iter()
+        .collect();
+    client
+        .remove_project_if_unchanged(&h.project_id, &expected)
+        .unwrap();
+    assert!(h.core.projects().unwrap().is_empty());
+    assert!(h.core.services().unwrap().is_empty());
+    assert!(h.temp.path().join("app/package.json").is_file());
+}
+
+#[test]
+fn restart_keeps_original_run_when_dependency_or_port_blocks_launch() {
+    let h = Harness::new();
+    let upstream = h.save(h.definition("upstream", "worker"));
+    h.start(&upstream);
+    h.state(&upstream.id, ServiceState::Ready);
+    let mut api = h.definition("api", "worker");
+    let port = free_port();
+    api.expected_ports = vec![port];
+    api.dependencies = vec![upstream.id.clone()];
+    let api = h.save(api);
+    h.start(&api);
+    let original = h.state(&api.id, ServiceState::Ready);
+    let preview = h.core.prepare_service_action(&api.id, "restart").unwrap();
+    h.stopped(&upstream.id);
+    let error = h.core.confirm_service_action(&preview.token).unwrap_err();
+    assert!(error.contains("upstream"), "{error}");
+    assert_eq!(h.state(&api.id, ServiceState::Ready).id, original.id);
+
+    h.start(&upstream);
+    h.state(&upstream.id, ServiceState::Ready);
+    let _occupant = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    let preview = h.core.prepare_service_action(&api.id, "restart").unwrap();
+    let error = h.core.confirm_service_action(&preview.token).unwrap_err();
+    assert!(error.contains(&port.to_string()), "{error}");
+    assert_eq!(h.state(&api.id, ServiceState::Ready).id, original.id);
 }
 
 #[test]
@@ -1415,7 +1466,7 @@ fn uds_clients_share_core_and_runner_survives_client_and_core_exit() {
             .state,
         ServiceState::Ready
     );
-    client3.stop_service(&d.id).unwrap();
+    client3.stop_service_run(&d.id, &run.id).unwrap();
     wait(|| {
         client3
             .service_history(&d.id)
@@ -1799,6 +1850,56 @@ fn workspace_stop_preserves_newer_manual_restart_and_reports_failed_rollback() {
             .filter(|r| !r.state.active())
     });
     stop_group(&h, &w.id);
+}
+
+#[test]
+fn cancelled_workspace_with_failed_rollback_can_retry_after_manual_cleanup() {
+    let h = Harness::new();
+    let sticky = h.save(h.definition("stubborn", "ignore_term"));
+    let mut waiting = h.definition("waiting", "worker");
+    waiting.dependencies = vec![sticky.id.clone()];
+    waiting.readiness.kind = ReadinessKind::LogPhrase;
+    waiting.readiness.phrase = "never-ready".into();
+    waiting.readiness.timeout_seconds = 60;
+    let waiting = h.save(waiting);
+    let w = group(&h, vec![waiting.id.clone()]);
+    let start = start_group(&h, &w.id);
+    wait(|| {
+        h.core
+            .service_history(&waiting.id)
+            .ok()?
+            .into_iter()
+            .next()
+            .filter(|r| r.state == ServiceState::Running)
+    });
+    let cancel = h.core.prepare_workspace_action(&w.id, "stop").unwrap();
+    h.core.confirm_workspace_action(&cancel.token).unwrap();
+    let failed = group_state(&h, &w.id, "ROLLBACK_FAILED");
+    assert!(failed.cancel_requested);
+    let force = h
+        .core
+        .prepare_service_action(&sticky.id, "force_stop")
+        .unwrap();
+    h.core.confirm_service_action(&force.token).unwrap();
+    wait(|| {
+        h.core
+            .service_history(&sticky.id)
+            .ok()?
+            .into_iter()
+            .next()
+            .filter(|r| !r.state.active())
+    });
+    // A manual restart while the failed workspace is waiting belongs to the user.
+    let mut normal = sticky;
+    normal
+        .environment
+        .insert("FIXTURE_MODE".into(), "worker".into());
+    let normal = h.save(normal);
+    let replacement = h.start(&normal);
+    h.state(&normal.id, ServiceState::Ready);
+    stop_group(&h, &w.id);
+    assert_eq!(group_state(&h, &w.id, "STOPPED").id, start.id);
+    assert_eq!(h.state(&normal.id, ServiceState::Ready).id, replacement.id);
 }
 
 #[test]

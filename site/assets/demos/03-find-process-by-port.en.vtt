@@ -1,10 +1,19 @@
 WEBVTT
 
-00:00:00.000 --> 00:00:04.670 line:77%
-Which process is using this port? Search for 54120 in Ports.
+00:00:00.000 --> 00:00:01.803 line:87%
+Which service is listening on port 3001?
 
-00:00:04.670 --> 00:00:09.563 line:77%
-Select the result to see its PID, command, and working directory.
+00:00:01.803 --> 00:00:04.255 line:87%
+Search managed listeners for port 3001.
 
-00:00:09.563 --> 00:00:14.122 line:77%
-Check which project it belongs to and whether DevNook manages it before taking action.
+00:00:04.255 --> 00:00:07.332 line:87%
+Check the project, then open View service and logs.
+
+00:00:07.332 --> 00:00:10.632 line:87%
+GET /api/products returned 200.
+
+00:00:10.632 --> 00:00:14.284 line:87%
+Use the back arrow to return to the search.
+
+00:00:14.284 --> 00:00:17.208 line:87%
+The query, filter and selected process are preserved.

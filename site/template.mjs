@@ -56,17 +56,25 @@ export function renderPage(locale, release) {
     if (!demo) return screenshot(feature);
     const asset = `${prefix}assets/demos/${demo.file}`;
     const label = e(t.demoLabels[feature.id]);
-    return `<figure class="feature-demo" id="demo-${feature.id}"><figcaption>${play}<span class="demo-title">${label}</span><span class="demo-duration">${demoDuration(feature.id)}</span></figcaption><video controls playsinline preload="none" width="1600" height="1000" poster="${asset}.jpg" aria-label="${label}"><source src="${asset}.mp4" type="video/mp4">${
-      locale === 'en'
-        ? `<track kind="captions" src="${asset}.en.vtt" srclang="en" label="English" default>`
-        : ''
-    }</video><a class="text-link" href="${asset}.mp4">${e(t.demoFile)} ${arrow}</a></figure>`;
+    const poster = `${asset}${locale === 'en' ? '.en' : ''}.jpg`;
+    const captions = ['zh', 'en']
+      .map((language) => {
+        const name = language === 'zh' ? '简体中文' : 'English';
+        const selected = language === locale ? ' default' : '';
+        return `<track kind="captions" src="${asset}.${language}.vtt" srclang="${language}" label="${name}"${selected}>`;
+      })
+      .join('');
+    return `<figure class="feature-demo" id="demo-${feature.id}"><figcaption>${play}<span class="demo-title">${label}</span><span class="demo-duration">${demoDuration(feature.id)}</span></figcaption><video controls playsinline preload="none" width="1600" height="1000" poster="${poster}" aria-label="${label}"><source src="${asset}.mp4" type="video/mp4">${captions}</video><a class="text-link" href="${asset}.mp4">${e(t.demoFile)} ${arrow}</a></figure>`;
   };
   const mb = (bytes) => `${(bytes / 1_000_000).toFixed(2)} MB`;
   const renderBuild = (build) => {
     const hasArtifact = build.dmgBytes !== null;
     const label = architectures[build.arch].label;
-    const status = build.published ? t.releasePublished : hasArtifact ? t.releaseLocal : t.releasePending;
+    const status = build.published
+      ? t.releasePublished
+      : hasArtifact
+        ? t.releaseLocal
+        : t.releasePending;
     return `<article class="release-build" data-arch="${build.arch}"><div class="release-build-heading"><h3>${label}</h3><p class="release-state">${e(status)}</p></div>${
       hasArtifact
         ? `<dl class="release-sizes"><div><dt>${e(t.appSize)}</dt><dd>${mb(build.appBytes)}</dd></div><div><dt>${e(t.dmgSize)}</dt><dd>${mb(build.dmgBytes)}</dd></div></dl>`
@@ -93,7 +101,7 @@ export function renderPage(locale, release) {
   <meta property="og:title" content="${e(t.title)}">
   <meta property="og:description" content="${e(t.description)}">
   <meta property="og:url" content="${pageUrl}">
-  <meta property="og:image" content="${origin}${basePath}assets/projects-dark-${locale}.png">
+  <meta property="og:image" content="${origin}${basePath}assets/launch-suggestions-dark-${locale}.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="${pageUrl}">
   <link rel="alternate" hreflang="zh-CN" href="${origin}${basePath}">
@@ -126,15 +134,15 @@ export function renderPage(locale, release) {
           <p class="hero-kicker"><span class="pulse-dot" aria-hidden="true"></span><span>${e(t.eyebrow)}</span><a class="kicker-version" href="#download">v${e(release.version)} <span aria-hidden="true">↓</span></a></p>
           <h1 id="hero-title">${t.heading.map(headingLine).join('')}</h1>
           <p class="hero-lead">${e(t.intro)}</p>
-          <div class="hero-actions"><a class="button primary" href="#download"><span>${e(t.start)}</span><span class="button-icon">${downloadIcon}</span></a><a class="text-link" href="#demos">${play}${e(t.demoHeading)}</a><a class="text-link" href="${repo}">${e(t.source)} ${arrow}</a></div>
+          <div class="hero-actions"><a class="button primary" href="#download"><span>${e(t.start)}</span><span class="button-icon">${downloadIcon}</span></a><a class="text-link" href="#demo-ports">${play}${e(t.featuredDemo)}</a><a class="text-link" href="${repo}">${e(t.source)} ${arrow}</a></div>
           <ul class="hero-chips">${t.heroChips.map((chip) => `<li>${e(chip)}</li>`).join('')}</ul>
           <p class="hero-meta">${e(t.meta)}</p>
         </div>
         <figure class="product-preview" aria-label="${e(t.preview)}">
           <div class="preview-frame">
             <div class="preview-bar"><span class="preview-label">${windowMarks}<span class="preview-app">DEVNOOK</span><span class="preview-divider" aria-hidden="true">/</span><span>${locale === 'zh' ? '工作台' : 'WORKSPACE'}</span></span><div class="preview-switch" role="group" aria-label="${e(t.preview)}"><button type="button" data-preview="light" aria-pressed="false">${e(t.previewThemes[0])}</button><button type="button" data-preview="dark" aria-pressed="true">${e(t.previewThemes[1])}</button></div></div>
-            <div class="preview-screen"><a id="app-preview-link" data-image-link data-scene="projects" href="${prefix}assets/projects-dark-${locale}.png" target="_blank" rel="noopener" aria-label="${e(t.previewZoom)}"><img id="app-preview" data-theme-image="projects" src="${prefix}assets/projects-dark-${locale}.png" width="1280" height="800" alt="${e(t.previewAlt)}" fetchpriority="high" data-prefix="${prefix}"></a></div>
-            <figcaption><span>${e(t.previewNote)}</span><span class="preview-links"><span class="preview-spec">1280 × 800</span><a class="preview-full" data-image-link data-scene="projects" href="${prefix}assets/projects-dark-${locale}.png" target="_blank" rel="noopener" aria-label="${e(t.previewZoom)}">${e(t.previewFull)} ${arrow}</a></span></figcaption>
+            <div class="preview-screen"><a id="app-preview-link" data-image-link data-scene="launch-suggestions" href="${prefix}assets/launch-suggestions-dark-${locale}.png" target="_blank" rel="noopener" aria-label="${e(t.previewZoom)}"><img id="app-preview" data-theme-image="launch-suggestions" src="${prefix}assets/launch-suggestions-dark-${locale}.png" width="1280" height="800" alt="${e(t.previewAlt)}" fetchpriority="high" data-prefix="${prefix}"></a></div>
+            <figcaption><span>${e(t.previewNote)}</span><span class="preview-links"><span class="preview-spec">1280 × 800</span><a class="preview-full" data-image-link data-scene="launch-suggestions" href="${prefix}assets/launch-suggestions-dark-${locale}.png" target="_blank" rel="noopener" aria-label="${e(t.previewZoom)}">${e(t.previewFull)} ${arrow}</a></span></figcaption>
           </div>
           <div class="preview-float" aria-hidden="true"><span class="float-icon">${boundaryIcons[1]}</span><div><strong>${e(t.floatTitle)}</strong><span>${e(t.floatBody)}</span></div></div>
         </figure>

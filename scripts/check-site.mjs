@@ -20,10 +20,7 @@ for (const relative of ['index.html', 'en/index.html']) {
   const demoCount = Object.keys(demos).length;
   assert.equal((html.match(/<video\b[^>]*\bpreload="none"/g) || []).length, demoCount);
   assert.doesNotMatch(html, /<video\b[^>]*\bautoplay\b/);
-  assert.equal(
-    (html.match(/<track\b[^>]*\bsrclang="en"/g) || []).length,
-    relative.startsWith('en') ? demoCount : 0,
-  );
+  const locale = relative.startsWith('en') ? 'en' : 'zh';
   for (const id of Object.keys(demos)) {
     const story = html.match(
       new RegExp(`<article class="feature-story" id="${id}"[^>]*>(.*?)</article>`, 's'),
@@ -31,6 +28,11 @@ for (const relative of ['index.html', 'en/index.html']) {
     assert.ok(story, `Missing feature: ${id}`);
     assert.doesNotMatch(story, /<(img|details)\b/, `Unexpected screenshot or accordion: ${id}`);
     assert.match(story, /<video\b[^>]*\bcontrols\b/);
+    for (const language of ['zh', 'en']) {
+      const track = story.match(new RegExp(`<track\\b[^>]*srclang="${language}"[^>]*>`, 'g')) || [];
+      assert.equal(track.length, 1, `Missing or duplicate ${language} captions for ${id}`);
+      assert.equal(/\bdefault\b/.test(track[0]), language === locale);
+    }
   }
   for (const [, attribute, value] of html.matchAll(/\s(href|src|poster)="([^"]+)"/g)) {
     if (/^https?:/.test(value)) continue;

@@ -536,16 +536,7 @@ impl Core {
             return Err("外部服务身份、归属或监听已变化，未停止旧实例".into());
         }
         // Preflight without running commands, before disrupting the old instance.
-        supervisor::resolve_program(if definition.shell_mode {
-            "/bin/zsh"
-        } else {
-            &definition.executable
-        })?;
-        for key in &definition.secret_keys {
-            self.supervisor
-                .secrets
-                .get(&format!("{}:{}:{key}", definition.id, definition.revision))?;
-        }
+        self.check_launch_inputs(&definition)?;
         let watched: BTreeSet<_> = ports(&current)
             .into_iter()
             .chain(definition.expected_ports.iter().copied())

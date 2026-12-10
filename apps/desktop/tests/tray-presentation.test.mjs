@@ -91,6 +91,7 @@ test('managed ports require actual Core service ownership, not an expected port 
     [9001],
   );
   assert.deepEqual(entry.target, { kind: 'MANAGED', service_id: 's' });
+  assert.equal(entry.runId, 'run-s');
   assert.deepEqual(entry.destination, { kind: 'managed', id: 's', action: null });
 });
 
