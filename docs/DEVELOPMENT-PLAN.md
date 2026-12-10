@@ -1804,3 +1804,8 @@ Phase 0–2 历史记录保留。当前范围与使用方法见 [PHASE-3.md](PHA
 
 - v0.1.12 源码提交 `ef93fcb893736dbe58a4553d5379f063ba470522` 已推送。Intel Release 首轮的 Python.app 服务监听等待超时，同一测试二次单独复跑均通过。完整工作区在 Rosetta 下重跑后 129 项通过，5 个内部夹具按配置忽略。Intel 与 macOS 12 真机未在本轮验证。
 - 从 GitHub Release 的公开 URL 下载两个 DMG 和各自的 SHA256SUMS，逐项比对字节数与 SHA-256。v0.1.11 的四个公开资产保持原校验值。中英文 README 和官网清单已切换至核验后的 v0.1.12 下载地址。
+
+### macOS CI 的 Python.app 监听测试（2026-12-10）
+
+- [GitHub Actions 运行 48520518221](https://github.com/Acorn2/devnook/actions/runs/48520518221) 在等待 Python.app 测试进程出现监听时超时。测试服务改用本机 TCP 套接字，省去 HTTPServer 启动时的主机名解析。子进程开始监听后报告系统分配的端口，测试再通过 Core 核对 PID 和端口，执行确认停止，并检查 SIGTERM 退出和监听释放。
+- 本机 Rust 工作区运行 `cargo test --workspace --locked`，129 项通过，5 个内部夹具按配置忽略。Apple Silicon 上单独设置 `PYTHONSAFEPATH=1` 运行该用例通过，Intel Release 测试程序在 Rosetta 下运行该用例通过。Rust 格式检查通过。

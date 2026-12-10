@@ -420,26 +420,52 @@ fn framework_python_external_service_stops_after_pid_confirmation() {
     let directory = h.temp.path().join("app");
     fs::write(
         directory.join("devnook_fixture.py"),
-        "from http.server import HTTPServer, SimpleHTTPRequestHandler\n\
-         HTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler).serve_forever()\n",
+        r#"import socket
+
+with socket.socket() as listener:
+    listener.bind(('127.0.0.1', 0))
+    listener.listen()
+    print(listener.getsockname()[1], flush=True)
+    while True:
+        connection, _ = listener.accept()
+        connection.close()
+"#,
     )
     .unwrap();
+    let port_file = directory.join("listening-port");
     let mut child = ChildGuard(
         Command::new(&python)
             .args(["-B", "-m", "devnook_fixture", "web"])
             .current_dir(&directory)
+            .env_clear()
+            .stdout(fs::File::create(&port_file).unwrap())
             .spawn()
             .unwrap(),
     );
     let pid = child.0.id();
-    let binding = wait(|| {
-        process::list_ports()
-            .ok()?
-            .into_iter()
-            .find(|b| b.pid == pid)
-    });
+    let deadline = Instant::now() + Duration::from_secs(12);
+    let port: u16 = loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            panic!("Python fixture {pid} exited before reporting its listening port: {status}");
+        }
+        if let Ok(port) = fs::read_to_string(&port_file).unwrap().trim().parse() {
+            break port;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Python fixture {pid} did not report its listening port"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    };
     let detail = h.core.inspect(pid).unwrap();
     assert_eq!(detail.executable.as_deref(), python.to_str());
+    assert!(
+        detail
+            .bindings
+            .iter()
+            .any(|b| b.pid == pid && b.port == port),
+        "Core did not observe Python fixture {pid} listening on port {port}"
+    );
     let mut without_listener = detail;
     without_listener.bindings.clear();
     assert!(process::stop_eligibility(&without_listener, &Default::default()).is_err());
@@ -461,7 +487,7 @@ fn framework_python_external_service_stops_after_pid_confirmation() {
     assert!(process::list_ports()
         .unwrap()
         .iter()
-        .all(|current| current.pid != pid || current.port != binding.port));
+        .all(|current| current.pid != pid || current.port != port));
     client
         .invoke::<()>("shutdown", serde_json::json!({}))
         .unwrap();
