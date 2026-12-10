@@ -21,7 +21,7 @@ Apple Silicon 本机默认构建的固定输出：
 
 ```text
 target/release/bundle/macos/DevNook.app
-target/release/bundle/dmg/DevNook_0.1.11_aarch64.dmg
+target/release/bundle/dmg/DevNook_0.1.12_aarch64.dmg
 target/release/bundle/dmg/SHA256SUMS
 ```
 
@@ -38,14 +38,14 @@ APPLE_SIGNING_IDENTITY=- CI=true pnpm tauri bundle --target x86_64-apple-darwin 
 node scripts/record-release.mjs --target x86_64-apple-darwin
 ```
 
-固定输出为 `target/x86_64-apple-darwin/release/bundle/` 下的 `macos/DevNook.app`、`dmg/DevNook_0.1.11_x64.dmg` 与 `dmg/SHA256SUMS-x86_64`。Rust target / 清单架构使用 `x86_64`，DMG 文件名沿用 Tauri 的 `x64`。显式 `--target aarch64-apple-darwin` 同样使用独立 target 目录；不指定 target 则从本机架构和默认 `target/release/` 登记。
+固定输出为 `target/x86_64-apple-darwin/release/bundle/` 下的 `macos/DevNook.app`、`dmg/DevNook_0.1.12_x64.dmg` 与 `dmg/SHA256SUMS-x86_64`。Rust target / 清单架构使用 `x86_64`，DMG 文件名沿用 Tauri 的 `x64`。显式 `--target aarch64-apple-darwin` 同样使用独立 target 目录；不指定 target 则从本机架构和默认 `target/release/` 登记。
 
 ## 校验
 
 ```sh
 sh scripts/rust-local.sh cargo test --release --workspace --locked
 codesign --verify --strict --deep target/release/bundle/macos/DevNook.app
-hdiutil verify target/release/bundle/dmg/DevNook_0.1.11_aarch64.dmg
+hdiutil verify target/release/bundle/dmg/DevNook_0.1.12_aarch64.dmg
 cd target/release/bundle/dmg
 shasum -a 256 -c SHA256SUMS
 ```
@@ -226,3 +226,10 @@ Apple Silicon 和 Intel 的 DMG 与校验文件均已从 GitHub Releases 重新�
 
 四份公开资产均重新下载并核对。两种架构各通过 125 项 Release Rust 测试，5 个内部夹具按配置忽略。Intel 包在 Apple Silicon 上通过 Rosetta 验证隔离 Core 和内置 CLI。另有 51 项前端测试和 11 项登记 Skill 测试通过。
 
+
+## v0.1.12 服务控制与端口排查
+
+[GitHub Release v0.1.12](https://github.com/Acorn2/devnook/releases/tag/v0.1.12) 对应源码 `ef93fcb893736dbe58a4553d5379f063ba470522`。[中英文发布说明](releases/v0.1.12.md) 包含项目导入、托管服务预检、按实例停止、方案停止重试及端口到运行日志的操作。两个包均面向 macOS 12.0 及以上，采用 ad-hoc 签名，尚未通过 Apple 公证。
+
+- Apple Silicon 安装包 [`DevNook_0.1.12_aarch64.dmg`](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg)，5,761,775 字节，SHA-256 `c90657bf82eb9f584b31552063b5e66de0514810a1efd9a46ec32931fe06a3f1`。
+- Intel 安装包 [`DevNook_0.1.12_x64.dmg`](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg)，6,337,263 字节，SHA-256 `68ff53795983af8ba9e2a61120d325240d071c5d1f8c2d1e93ccaf741fd4df13`。

@@ -1799,3 +1799,8 @@ Phase 0–2 历史记录保留。当前范围与使用方法见 [PHASE-3.md](PHA
 - Apple Silicon 和 Intel DMG 均已完成 ad-hoc 签名、镜像校验与只读挂载。镜像中的应用与构建目录一致，包内 CLI 版本为 0.1.12，隔离 Core 完成项目登记与列表回读。两个 Release GUI 均在 Apple Silicon 主机上打开原生窗口并正常退出，已有 Core 的 PID 和协议保持一致。Intel 包使用 Rosetta 验证，最低系统目标为 macOS 12.0。
 - ARM Release Rust 工作区 129 项通过、5 个内部夹具按配置忽略。桌面 54 项、登记 Skill 11 项、站点发布清单 8 项测试通过。TypeScript、Rust 工作区检查、源码格式、双语网站构建及 110 个本地链接和资源检查通过。
 - 源码标签所用网站清单记录本地候选的真实体积和 SHA-256。公开下载入口在上传并回读后登记。
+
+### GitHub 公开发行核验
+
+- v0.1.12 源码提交 `ef93fcb893736dbe58a4553d5379f063ba470522` 已推送。Intel Release 首轮的 Python.app 服务监听等待超时，同一测试二次单独复跑均通过。完整工作区在 Rosetta 下重跑后 129 项通过，5 个内部夹具按配置忽略。Intel 与 macOS 12 真机未在本轮验证。
+- 从 GitHub Release 的公开 URL 下载两个 DMG 和各自的 SHA256SUMS，逐项比对字节数与 SHA-256。v0.1.11 的四个公开资产保持原校验值。中英文 README 和官网清单已切换至核验后的 v0.1.12 下载地址。
