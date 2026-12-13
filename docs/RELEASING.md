@@ -233,3 +233,12 @@ Apple Silicon 和 Intel 的 DMG 与校验文件均已从 GitHub Releases 重新�
 
 - Apple Silicon 安装包 [`DevNook_0.1.12_aarch64.dmg`](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg)，5,761,775 字节，SHA-256 `c90657bf82eb9f584b31552063b5e66de0514810a1efd9a46ec32931fe06a3f1`。
 - Intel 安装包 [`DevNook_0.1.12_x64.dmg`](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg)，6,337,263 字节，SHA-256 `68ff53795983af8ba9e2a61120d325240d071c5d1f8c2d1e93ccaf741fd4df13`。
+
+## v0.1.13 全局快捷启动、AI 多项目同步与现场恢复
+
+[GitHub Release v0.1.13](https://github.com/Acorn2/devnook/releases/tag/v0.1.13) 对应源码 `8904c241ab84c7889215a5d6c440a867f4708ec0`。详见[中英文发布说明](releases/v0.1.13.md)。两个安装包均要求 macOS 12.0 及以上，采用 ad-hoc 签名，未通过 Apple 公证。Intel 包在 Apple Silicon 上通过 Rosetta 验证，未在 Intel 或 macOS 12 真机上测试。
+
+- Apple Silicon 安装包 [`DevNook_0.1.13_aarch64.dmg`](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_aarch64.dmg)，6,278,747 字节，SHA-256 `6b0b51e4849e870033066b2c2418b191508a35c62bb0daaabfb57b2706b44022`。校验文件 [`SHA256SUMS`](https://github.com/Acorn2/devnook/releases/download/v0.1.13/SHA256SUMS)。
+- Intel 安装包 [`DevNook_0.1.13_x64.dmg`](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_x64.dmg)，6,917,924 字节，SHA-256 `0ee8f745d80dd518a742bcd6eccb4e3a4347198df593224e08ab72f091fc8758`。校验文件 [`SHA256SUMS-x86_64`](https://github.com/Acorn2/devnook/releases/download/v0.1.13/SHA256SUMS-x86_64)。
+
+以上四个文件均已通过公开链接回下载，与本地发行文件逐一比对，两个架构的 `shasum -a 256 -c` 均通过。

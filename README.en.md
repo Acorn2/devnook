@@ -11,7 +11,7 @@
 
 Check the menu bar to see what’s running or trace a busy port back to its project. Search from any app and find forgotten scheduled jobs.
 
-**Download v0.1.12 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.12)
+**Download v0.1.13 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.13)
 
 [![Simulated startup of PostgreSQL, Meridian API and Storefront, with ports and logs appearing as each becomes ready](site/assets/launchpad-en.gif)](https://acorn2.github.io/devnook/en/#try)
 
@@ -25,7 +25,7 @@ Return to a project after two weeks and you may need to find the folder, look up
 
 ### Your first session
 
-1. Verify the DMG against `SHA256SUMS` for Apple Silicon or `SHA256SUMS-x86_64` for Intel. Drag DevNook into Applications. Both downloads use ad-hoc signing and lack Developer ID signing and Apple notarization. macOS may block the first launch. [Verification guide](docs/releases/v0.1.12.md)
+1. Verify the DMG against `SHA256SUMS` for Apple Silicon or `SHA256SUMS-x86_64` for Intel. Drag DevNook into Applications. Both downloads use ad-hoc signing and lack Developer ID signing and Apple notarization. macOS may block the first launch. [Verification guide](docs/releases/v0.1.13.md)
 2. Scan a code directory and review the candidates. Import one project you already work on. Open its services, check the suggested command, working directory and expected port, then save.
 3. Confirm startup and check the actual listener and logs. For a multi-service project, set dependencies and readiness checks, then save a plan under **Services**. Next time, review the plan and confirm once.
 

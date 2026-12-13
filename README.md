@@ -11,7 +11,7 @@
 
 用菜单栏查看哪些服务还在运行，按端口反查项目。也可以从任意应用唤起快速启动，或找回以前设置的后台定时任务。
 
-**下载 v0.1.12 · macOS 12+**　[Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg) · [发布说明与校验文件](https://github.com/Acorn2/devnook/releases/tag/v0.1.12)
+**下载 v0.1.13 · macOS 12+**　[Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_x64.dmg) · [发布说明与校验文件](https://github.com/Acorn2/devnook/releases/tag/v0.1.13)
 
 [![模拟启动 PostgreSQL、Meridian API 和前端，逐个显示就绪状态、监听端口和日志](site/assets/launchpad-zh.gif)](https://acorn2.github.io/devnook/#try)
 
@@ -25,7 +25,7 @@
 
 ### 第一次用 DevNook
 
-1. 根据芯片核对 DMG 校验值，Apple Silicon 对照 `SHA256SUMS`，Intel 对照 `SHA256SUMS-x86_64`。将 DevNook 拖入「应用程序」。两个安装包均采用 ad-hoc 签名，尚未完成 Developer ID 签名和 Apple 公证，首次打开可能被系统阻止。[查看校验说明](docs/releases/v0.1.12.md)
+1. 根据芯片核对 DMG 校验值，Apple Silicon 对照 `SHA256SUMS`，Intel 对照 `SHA256SUMS-x86_64`。将 DevNook 拖入「应用程序」。两个安装包均采用 ad-hoc 签名，尚未完成 Developer ID 签名和 Apple 公证，首次打开可能被系统阻止。[查看校验说明](docs/releases/v0.1.13.md)
 2. 点击「扫描项目」，选择代码目录，在候选列表中导入一个熟悉的项目。进入「服务」，核对建议的启动命令、工作目录和预期端口，保存配置。
 3. 确认启动，查看实际监听端口和日志。如果要一起启动多个服务，设置好依赖和就绪检查，在「服务管理 → 启动方案」保存组合。下次直接预览并确认。
 
