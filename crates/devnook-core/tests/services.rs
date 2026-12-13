@@ -92,6 +92,17 @@ impl Harness {
     fn definition(&self, name: &str, mode: &str) -> ServiceDefinition {
         let mut environment = BTreeMap::new();
         environment.insert("FIXTURE_MODE".into(), mode.into());
+        let mut readiness = Readiness {
+            grace_ms: 100,
+            interval_ms: 100,
+            timeout_seconds: 4,
+            ..Readiness::default()
+        };
+        // A live process may still be loading. Wait until the fixture has installed SIG_IGN.
+        if mode == "ignore_term" {
+            readiness.kind = ReadinessKind::LogPhrase;
+            readiness.phrase = "FIXTURE_READY".into();
+        }
         ServiceDefinition {
             id: String::new(),
             project_id: self.project_id.clone(),
@@ -113,12 +124,7 @@ impl Harness {
             secret_keys: vec![],
             dependencies: vec![],
             expected_ports: vec![],
-            readiness: Readiness {
-                grace_ms: 100,
-                interval_ms: 100,
-                timeout_seconds: 4,
-                ..Readiness::default()
-            },
+            readiness,
             stop_grace_seconds: 1,
             log_limit_kb: 64,
             revision: String::new(),
@@ -1959,4 +1965,137 @@ fn phase2_migration_backup_and_legacy_service_payloads() {
         .unwrap()
         .workspace_run_id
         .is_none());
+}
+
+fn restore_entry(run: &ServiceRun) -> devnook_core::workspace::RestoreEntry {
+    devnook_core::workspace::RestoreEntry {
+        service_id: run.service_id.clone(),
+        run_id: run.id.clone(),
+        selected: true,
+    }
+}
+
+#[test]
+fn session_restore_reuses_ready_and_only_starts_reviewed_missing_instances() {
+    let h = Harness::new();
+    let db = h.save(h.definition("db", "worker"));
+    let mut api = h.definition("api", "worker");
+    api.dependencies = vec![db.id.clone()];
+    let api = h.save(api);
+    h.start(&db);
+    let database = h.state(&db.id, ServiceState::Ready);
+    h.start(&api);
+    let entry = restore_entry(&h.state(&api.id, ServiceState::Ready));
+    assert!(h.core.prepare_session_restore(vec![entry.clone()]).is_err());
+    h.stopped(&api.id);
+    let preview = h.core.prepare_session_restore(vec![entry.clone()]).unwrap();
+    assert_eq!(preview.reused_service_ids, vec![db.id.clone()]);
+    assert_eq!(preview.plan[0].definition.id, db.id);
+    assert_eq!(preview.plan[1].definition.id, api.id);
+    assert!(h.core.workspaces().unwrap().is_empty());
+    assert_eq!(h.core.service_history(&api.id).unwrap().len(), 1);
+    let run = h.core.confirm_workspace_action(&preview.token).unwrap();
+    assert!(h.core.confirm_workspace_action(&preview.token).is_err());
+    let ready = group_state(&h, &run.workspace_id, "READY");
+    assert_eq!(ready.owned_run_ids.len(), 1);
+    assert_eq!(h.state(&db.id, ServiceState::Ready).id, database.id);
+    assert!(h.core.workspaces().unwrap().is_empty());
+    h.stopped(&api.id);
+    let stale = h.core.prepare_session_restore(vec![entry.clone()]).unwrap();
+    h.stopped(&db.id);
+    assert!(h.core.confirm_workspace_action(&stale.token).is_err());
+    assert!(h.core.prepare_session_restore(vec![entry.clone()]).is_err());
+    let mut dependency = restore_entry(&database);
+    dependency.selected = false;
+    let preview = h
+        .core
+        .prepare_session_restore(vec![entry, dependency])
+        .unwrap();
+    let run = h.core.confirm_workspace_action(&preview.token).unwrap();
+    assert_eq!(
+        group_state(&h, &run.workspace_id, "READY")
+            .owned_run_ids
+            .len(),
+        2
+    );
+    h.stopped(&api.id);
+    h.stopped(&db.id);
+}
+
+#[test]
+fn session_restore_rejects_changed_config_untrusted_references_and_late_conflicts() {
+    let h = Harness::new();
+    let mut d = h.definition("service", "worker");
+    let port = free_port();
+    d.expected_ports = vec![port];
+    let d = h.save(d);
+    h.start(&d);
+    let entry = restore_entry(&h.state(&d.id, ServiceState::Ready));
+    h.stopped(&d.id);
+    assert!(h.core.prepare_session_restore(vec![]).is_err());
+    assert!(h
+        .core
+        .prepare_session_restore(vec![entry.clone(), entry.clone()])
+        .is_err());
+    let mut invalid = entry.clone();
+    invalid.run_id = "missing".into();
+    assert!(h.core.prepare_session_restore(vec![invalid]).is_err());
+    let preview = h.core.prepare_session_restore(vec![entry.clone()]).unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    assert!(h
+        .core
+        .prepare_session_restore(vec![entry.clone()])
+        .unwrap_err()
+        .contains("占用"));
+    assert!(h
+        .core
+        .confirm_workspace_action(&preview.token)
+        .unwrap_err()
+        .contains("占用"));
+    drop(listener);
+    let stale = h.core.prepare_session_restore(vec![entry.clone()]).unwrap();
+    h.save(d.clone());
+    assert!(h.core.confirm_workspace_action(&stale.token).is_err());
+    assert!(h.core.prepare_session_restore(vec![entry]).is_err());
+    assert_eq!(h.core.service_history(&d.id).unwrap().len(), 1);
+}
+
+#[test]
+fn session_restore_failure_rolls_back_new_runs_only() {
+    let h = Harness::new();
+    let db = h.save(h.definition("database", "worker"));
+    h.start(&db);
+    let original = h.state(&db.id, ServiceState::Ready);
+    let mut api = h.definition("api", "worker");
+    api.dependencies = vec![db.id.clone()];
+    let api = h.save(api);
+    h.start(&api);
+    let api_entry = restore_entry(&h.state(&api.id, ServiceState::Ready));
+    let mut web = h.definition("web", "worker");
+    web.dependencies = vec![api.id.clone()];
+    web.executable = supervisor::resolve_program("node")
+        .unwrap()
+        .to_string_lossy()
+        .into();
+    web.args = vec![
+        "-e".into(),
+        "if(require('node:fs').existsSync('fail-launch'))process.exit(9);setInterval(()=>{},1000)"
+            .into(),
+    ];
+    let web = h.save(web);
+    h.start(&web);
+    let web_entry = restore_entry(&h.state(&web.id, ServiceState::Ready));
+    h.stopped(&web.id);
+    h.stopped(&api.id);
+    fs::write(h.temp.path().join("app/fail-launch"), "").unwrap();
+    let preview = h
+        .core
+        .prepare_session_restore(vec![web_entry, api_entry])
+        .unwrap();
+    let run = h.core.confirm_workspace_action(&preview.token).unwrap();
+    let failed = group_state(&h, &run.workspace_id, "FAILED");
+    assert_eq!(failed.failure.unwrap().service_id, web.id);
+    assert_eq!(h.state(&db.id, ServiceState::Ready).id, original.id);
+    h.state(&api.id, ServiceState::Stopped);
+    h.stopped(&db.id);
 }

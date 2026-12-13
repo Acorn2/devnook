@@ -1,5 +1,11 @@
+import { activePid, serviceBindings, serviceSearch } from './WorkbenchModel';
 import { dateLocale, t } from './i18n';
-import { relativeServiceDirectory, serviceIsActive } from './ServicePresentation';
+import {
+  relativeServiceDirectory,
+  serviceIsActive,
+  needsAttention,
+  serviceStateLabel,
+} from './ServicePresentation';
 import { preferredHttpAddresses } from './BrowserPresentation';
 import type {
   BrowserAddress,
@@ -26,6 +32,7 @@ export interface TrayGroup {
   favorite: boolean;
   entries: TrayEntry[];
   compact?: boolean;
+  compactSections?: TraySection[];
   nameKey?: '已移除的项目';
 }
 
@@ -35,7 +42,16 @@ export function reconcileTrayGroups(
   previous: TrayGroup[] | null,
   current: TrayGroup[],
 ): TrayGroup[] {
-  if (!previous) return current.map((g) => ({ ...g, compact: g.entries.length === 1 }));
+  function initial(group: TrayGroup): TrayGroup {
+    const counts = new Map<TraySection, number>();
+    for (const { section } of group.entries) counts.set(section, (counts.get(section) ?? 0) + 1);
+    return {
+      ...group,
+      compact: group.entries.length === 1,
+      compactSections: [...counts.keys()].filter((section) => counts.get(section) === 1),
+    };
+  }
+  if (!previous) return current.map(initial);
   const remaining = new Map(current.map((g) => [g.id, g]));
   const result = previous.map((group) => {
     const fresh = remaining.get(group.id);
@@ -44,19 +60,51 @@ export function reconcileTrayGroups(
     const stable = group.entries.map((entry) => {
       const value = entries.get(entry.key);
       entries.delete(entry.key);
-      return value || { ...entry, unavailable: true, bindings: [], state: undefined };
+      return value
+        ? { ...value, section: entry.section }
+        : { ...entry, unavailable: true, bindings: [], state: undefined, pid: undefined };
     });
     return {
       ...group,
+      favorite: fresh?.favorite ?? group.favorite,
       name: fresh?.name || group.name,
       nameKey: fresh ? fresh.nameKey : group.nameKey,
       entries: [...stable, ...entries.values()],
     };
   });
-  return [
-    ...result,
-    ...[...remaining.values()].map((g) => ({ ...g, compact: g.entries.length === 1 })),
-  ];
+  return [...result, ...[...remaining.values()].map(initial)];
+}
+
+export type TrayScope = 'all' | 'running' | 'attention' | 'external' | 'favorites';
+
+// Keep mixed projects' idle configurations below every live service. Search
+// and explicit filters use the original groups, independent of this layout.
+type TraySection = 'primary' | 'favorites' | 'other';
+export function traySections(groups: TrayGroup[]) {
+  const sections: Record<TraySection, TrayGroup[]> = { primary: [], favorites: [], other: [] };
+  for (const group of groups) {
+    const parts = new Map<TraySection, TrayEntry[]>();
+    for (const entry of group.entries) {
+      const entries = parts.get(entry.section) ?? [];
+      entries.push(entry);
+      parts.set(entry.section, entries);
+    }
+    for (const [section, entries] of parts) {
+      sections[section].push({
+        ...group,
+        entries,
+        compact: group.compactSections?.includes(section) ?? entries.length === 1,
+      });
+    }
+  }
+  return sections;
+}
+
+function trayKind(entry: TrayEntry) {
+  if (entry.unavailable) return 'unavailable';
+  if (entry.external) return 'external';
+  if (needsAttention(entry.state)) return 'attention';
+  return serviceIsActive(entry.state) ? 'running' : 'idle';
 }
 
 export function filterTrayGroups(groups: TrayGroup[], query: string): TrayGroup[] {
@@ -68,17 +116,28 @@ export function filterTrayGroups(groups: TrayGroup[], query: string): TrayGroup[
       name: entry.nameKey ? t(entry.nameKey) : entry.name,
     })),
   }));
-  const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return groups;
+  if (!query.trim()) return groups;
+  const search = serviceSearch(query);
   return groups
     .map((g) => ({
       ...g,
-      entries: g.entries.filter((e) => {
-        const text = `${g.name} ${e.name} ${trayEntryPorts(e)}`.toLocaleLowerCase();
-        return words.every((word) => text.includes(word));
+      entries: g.entries.flatMap((entry) => {
+        const match = search([g.name, entry.name, entry.directory, entry.pid], entry.bindings);
+        return match ? [{ ...entry, ...match }] : [];
       }),
     }))
     .filter((g) => g.entries.length);
+}
+
+export function scopeTrayGroups(groups: TrayGroup[], scope: TrayScope) {
+  if (scope === 'all') return groups;
+  if (scope === 'favorites') return groups.filter((group) => group.favorite);
+  return groups
+    .map((group) => ({
+      ...group,
+      entries: group.entries.filter((entry) => trayKind(entry) === scope),
+    }))
+    .filter((group) => group.entries.length);
 }
 
 export function trayBrowserShortcut(entry: TrayEntry, shortcuts: BrowserShortcut[]) {
@@ -109,24 +168,29 @@ export function trayBrowserShortcut(entry: TrayEntry, shortcuts: BrowserShortcut
 }
 export interface TrayEntry {
   key: string;
+  section: TraySection;
   name: string;
   state?: ServiceState;
   runId?: string;
   external: boolean;
   bindings: PortBinding[];
+  matchedPort?: string;
+  directory?: string;
+  pid?: number | null;
   target: BrowserTarget;
   destination: MainDestination;
   unavailable?: boolean;
   nameKey?: '外部服务';
 }
-export const needsAttention = (state?: ServiceState) =>
-  !!state && ['BLOCKED', 'CRASHED', 'UNKNOWN'].includes(state);
 
-export function trayEntryPorts(entry: TrayEntry) {
+export function trayPortList(entry: TrayEntry) {
   return [...new Set(entry.bindings.map((binding) => binding.port))]
     .sort((a, b) => a - b)
-    .map((port) => `:${port}`)
-    .join(' · ');
+    .map((port) => `:${port}`);
+}
+
+export function trayEntryPorts(entry: TrayEntry) {
+  return trayPortList(entry).join(' · ');
 }
 
 function bindingEndpoint({ address, family, port }: PortBinding): string | null {
@@ -171,42 +235,28 @@ export function traySummary(groups: TrayGroup[]): {
   attention: number;
   external: number;
 } {
-  let running = 0;
-  let attention = 0;
-  let external = 0;
+  const counts = { running: 0, attention: 0, external: 0 };
   for (const group of groups) {
     for (const entry of group.entries) {
-      if (entry.unavailable) continue;
-      if (entry.external) external++;
-      else if (needsAttention(entry.state)) attention++;
-      else if (serviceIsActive(entry.state)) running++;
+      const kind = trayKind(entry);
+      if (kind !== 'unavailable' && kind !== 'idle') counts[kind]++;
     }
   }
-  return { running, attention, external };
+  return counts;
 }
 
 export function trayEntryStatus(entry: TrayEntry) {
   if (entry.unavailable) return t('已不可用');
   // Root listeners already say "External service"; component paths need the label.
   if (entry.external) return entry.name.startsWith('./') ? t('外部') : '';
-  if (!entry.state) return t('未启动');
-  const labels: Record<ServiceState, string> = {
-    STOPPED: '已停止',
-    STARTING: '启动中',
-    RUNNING: '未就绪',
-    READY: '已就绪',
-    STOPPING: '停止中',
-    BLOCKED: '已阻断',
-    CRASHED: '失败',
-    UNKNOWN: '待核验',
-  };
-  return t(labels[entry.state]);
+  return serviceStateLabel(entry.state, true);
 }
 
 export function trayGroups(projects: Project[], services: ServiceView[], ports: PortBinding[]) {
   const groups = new Map<string, TrayGroup>();
+  const byId = new Map(projects.map((p) => [p.id, p]));
   function group(id: string) {
-    const project = projects.find((p) => p.id === id);
+    const project = byId.get(id);
     if (!groups.has(id))
       groups.set(id, {
         id,
@@ -219,18 +269,19 @@ export function trayGroups(projects: Project[], services: ServiceView[], ports: 
   }
   for (const { definition, current_run } of services) {
     const state = current_run?.state;
-    const project = projects.find((p) => p.id === definition.project_id);
-    if (!serviceIsActive(state) && !needsAttention(state) && !project?.is_favorite) continue;
+    const idle = !serviceIsActive(state) && !needsAttention(state);
+    const project = byId.get(definition.project_id);
+    if (!project && idle) continue;
     group(definition.project_id).entries.push({
       key: definition.id,
+      section: !idle ? 'primary' : project?.is_favorite ? 'favorites' : 'other',
       name: definition.name,
       state,
       runId: current_run?.id,
       external: false,
-      bindings: ports.filter(
-        (p) =>
-          p.process_kind === 'SERVICE' && p.source === 'DEVNOOK' && p.service_id === definition.id,
-      ),
+      bindings: serviceBindings(ports, definition.id),
+      directory: definition.working_directory,
+      pid: activePid(current_run),
       target: { kind: 'MANAGED', service_id: definition.id },
       destination: { kind: 'managed', id: definition.id, action: null },
     });
@@ -243,11 +294,12 @@ export function trayGroups(projects: Project[], services: ServiceView[], ports: 
     external.set(port.pid, bindings);
   }
   for (const [pid, bindings] of external) {
-    const project = projects.find((p) => p.id === bindings[0].project_id);
+    const project = byId.get(bindings[0].project_id ?? '');
     if (!project) continue;
     const directory = relativeServiceDirectory(bindings[0].cwd || '', project);
     group(project.id).entries.push({
       key: `external:${pid}`,
+      section: 'primary',
       name: directory.startsWith('./') ? directory : t('外部服务'),
       nameKey: directory.startsWith('./') ? undefined : '外部服务',
       external: true,
@@ -262,8 +314,7 @@ export function trayGroups(projects: Project[], services: ServiceView[], ports: 
     group.entries.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, dateLocale()));
   return [...groups.values()].sort(
     (a, b) =>
-      Number(b.entries.some((e) => needsAttention(e.state))) -
-        Number(a.entries.some((e) => needsAttention(e.state))) ||
+      rank(a.entries[0]) - rank(b.entries[0]) ||
       Number(b.favorite) - Number(a.favorite) ||
       a.name.localeCompare(b.name, dateLocale()),
   );

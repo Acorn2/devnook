@@ -260,7 +260,7 @@ fn options() -> MatchOptions {
         require_literal_leading_dot: true,
     }
 }
-fn hard_skip(name: &str) -> bool {
+pub(crate) fn hard_skip(name: &str) -> bool {
     name == ".env"
         || name.starts_with(".env.")
         || SKIP.iter().any(|v| name.eq_ignore_ascii_case(v))

@@ -130,3 +130,17 @@ test('all static application translation calls have catalog entries', async () =
     visit(tree);
   }
 });
+
+test('native engine errors use local terminology without rewriting arbitrary diagnostics', () => {
+  storage();
+  initializeLanguage('zh');
+  const mismatch = 'Core 协议版本不一致，请关闭旧版本后台 Core 后重试';
+  const unknown = 'project: 后台 Core integration';
+  assert.equal(t('无法启动后台 Core'), '无法启动本地引擎');
+  assert.match(t(mismatch), /本地引擎版本不匹配/);
+  assert.equal(t(unknown), unknown);
+  changeLanguage('en');
+  assert.equal(t('无法启动后台 Core'), 'Unable to start the local engine');
+  assert.match(t(mismatch), /local engine/);
+  assert.equal(t(unknown), unknown);
+});

@@ -1,9 +1,12 @@
+import WorkspaceProgress from './WorkspaceProgress';
 import { t, dateLocale } from './i18n';
-import { useCallback, useEffect, useState } from 'react';
+import type { QuickTarget } from './QuickLaunch';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Layers,
+  Workflow,
   FileText,
   Pencil,
   Play,
@@ -12,8 +15,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import { call } from './api';
-import { Modal } from './components';
-import { serviceChoiceLabels, serviceIsActive, workspaceStopLabel } from './ServicePresentation';
+import { Modal, Reading } from './components';
+import DependencyGraph from './DependencyGraph';
+import {
+  workspaceProgress,
+  serviceChoiceLabels,
+  serviceIsActive,
+  workspaceStopLabel,
+} from './ServicePresentation';
 import { ServiceBadge } from './ServicesPage';
 import RunLogPanel from './RunLogPanel';
 import type {
@@ -106,19 +115,32 @@ function FailureDetails({
 }
 
 export default function WorkspacesPage({
+  onRun,
+  graphId,
+  showGraph,
+  inspectService,
+  quickTarget,
   projects,
   disabled,
   report,
   notify,
 }: {
+  onRun: (run: WorkspaceRun, name: string) => void;
+  graphId: string | null;
+  showGraph: (id: string | null) => void;
+  inspectService: (view: ServiceView) => void;
+  quickTarget: QuickTarget | null;
   projects: Project[];
   disabled: boolean;
   report: (e: unknown) => void;
   notify: (text: string) => void;
 }) {
+  const [loaded, setLoaded] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   const [groups, setGroups] = useState<WorkspaceGroup[]>([]);
   const [services, setServices] = useState<ServiceView[]>([]);
-  const [selected, setSelected] = useState('');
+  const [selected, setSelected] = useState(quickTarget?.id ?? '');
+  const pendingQuick = useRef(quickTarget?.start ? quickTarget.id : null);
   const [logTarget, setLogTarget] = useState<FailureLog | null>(null);
   const [runs, setHistory] = useState<WorkspaceRun[]>([]);
   const [editing, setEditing] = useState<WorkspaceGroup | null>(null);
@@ -132,6 +154,8 @@ export default function WorkspacesPage({
       call<ServiceView[]>('list_services'),
       selected ? call<WorkspaceRun[]>('workspace_history', { id: selected }) : Promise.resolve([]),
     ]);
+    setLoaded(true);
+    setReadFailed(false);
     setGroups(groups);
     setServices(services);
     setHistory(runs);
@@ -146,7 +170,11 @@ export default function WorkspacesPage({
       try {
         await refresh();
       } catch (e) {
-        if (!done) report(e);
+        if (!done) {
+          setReadFailed(true);
+          pendingQuick.current = null;
+          report(e);
+        }
       } finally {
         inFlight = false;
       }
@@ -160,10 +188,14 @@ export default function WorkspacesPage({
   }, [refresh, report]);
   const labels = serviceChoiceLabels(services, projects);
   const group = groups.find((g) => g.id === selected);
+  useEffect(() => {
+    if (graphId && graphId !== group?.id) showGraph(null);
+  }, [graphId, group?.id, showGraph]);
   const history = runs.filter((run) => run.workspace_id === selected);
   const current = history[0];
   const active =
     current && (busyState(current.state) || ['READY', 'ROLLBACK_FAILED'].includes(current.state));
+  const steps = current?.state === 'STARTING' ? workspaceProgress(current, services).states : null;
   const stopLabel = workspaceStopLabel(current);
   const operate = async (action: string) => {
     setBusy(true);
@@ -182,8 +214,29 @@ export default function WorkspacesPage({
       setBusy(false);
     }
   };
+  useEffect(() => {
+    if (!pendingQuick.current || disabled || busy) return;
+    if (selected !== pendingQuick.current) {
+      pendingQuick.current = null;
+      report(t('启动方案已不存在，请重新选择。'));
+      return;
+    }
+    if (!group) return;
+    const id = pendingQuick.current;
+    pendingQuick.current = null;
+    if (id === selected && !active) void operate('start');
+  }, [disabled, busy, group, selected, active, report]);
   return (
     <section className="phase-three-page">
+      {group && graphId === group.id && (
+        <DependencyGraph
+          projects={projects}
+          services={readFailed ? null : services}
+          plan={group}
+          close={() => showGraph(null)}
+          inspect={inspectService}
+        />
+      )}
       <div className="services-summary">
         <div>
           <span className="eyebrow">STARTUP PLANS</span>
@@ -199,7 +252,15 @@ export default function WorkspacesPage({
           {t('新建启动方案')}
         </button>
       </div>
-      {!groups.length ? (
+      {!loaded && !disabled && !readFailed ? (
+        <div className="service-reading">
+          <Reading label={t('正在读取启动方案…')} />
+        </div>
+      ) : readFailed && !groups.length ? (
+        <p className="field-hint" role="status">
+          {t('启动方案暂不可用。')}
+        </p>
+      ) : !groups.length ? (
         <div className="phase-empty">
           <Layers size={36} />
           <h3>{t('把项目服务组合起来')}</h3>
@@ -282,7 +343,20 @@ export default function WorkspacesPage({
                   {t('已请求取消，正在停止本次新启动的服务。')}
                 </p>
               )}
-              <h3>{t('服务与依赖')}</h3>
+              {current && (
+                <WorkspaceProgress run={current} services={readFailed ? null : services} />
+              )}
+              <div className="plan-graph-heading">
+                <h3>{t('服务与依赖')}</h3>
+                <button
+                  className="button small secondary"
+                  disabled={disabled || busy}
+                  onClick={() => showGraph(group.id)}
+                >
+                  <Workflow size={14} />
+                  {t('服务依赖图')}
+                </button>
+              </div>
               <ol className="workspace-chain">
                 {(
                   current?.plan ||
@@ -308,7 +382,13 @@ export default function WorkspacesPage({
                           {saved.definition.executable} {saved.definition.args.join(' ')}
                         </code>
                       </div>
-                      {live?.current_run && <ServiceBadge state={live.current_run.state} />}
+                      {steps ? (
+                        <ServiceBadge state={steps[index] ?? undefined} unavailable={readFailed} />
+                      ) : (
+                        live?.current_run && (
+                          <ServiceBadge state={live.current_run.state} unavailable={readFailed} />
+                        )
+                      )}
                     </li>
                   );
                 })}
@@ -390,6 +470,7 @@ export default function WorkspacesPage({
       )}
       {preview && (
         <Modal
+          className="plan-confirmation"
           title={preview.action === 'start' ? t('确认启动方案') : t('确认停止方案')}
           subtitle={t('确认有效期 60 秒；配置或运行改变后需要重新预览。')}
           close={() => !busy && setPreview(null)}
@@ -440,7 +521,7 @@ export default function WorkspacesPage({
               ))}
             </ol>
           </div>
-          <footer className="modal-footer">
+          <footer className="modal-actions">
             <button className="button secondary" disabled={busy} onClick={() => setPreview(null)}>
               {t('取消')}
             </button>
@@ -450,9 +531,11 @@ export default function WorkspacesPage({
               onClick={async () => {
                 setBusy(true);
                 try {
-                  await call('confirm_workspace_action', { token: preview.token });
+                  const run = await call<WorkspaceRun>('confirm_workspace_action', {
+                    token: preview.token,
+                  });
+                  onRun(run, preview.workspace.name);
                   setPreview(null);
-                  notify(t('操作已提交，正在执行'));
                   await refresh();
                 } catch (e) {
                   setPreview(null);

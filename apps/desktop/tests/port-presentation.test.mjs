@@ -9,9 +9,15 @@ const source = await readFile(new URL('../src/PortPresentation.ts', import.meta.
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 });
-const { filterPortBindings, portRows, conflictingBindings, portRuntime } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
-);
+const {
+  filterPortBindings,
+  portRows,
+  conflictingBindings,
+  portRuntime,
+  overviewProcesses,
+  projectPortPid,
+  listenerAddress,
+} = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 const all = {
   query: '',
   project: 'ALL',
@@ -86,13 +92,47 @@ test('combined filters preserve the complete snapshot denominator and merge only
   );
 });
 
+test('a colon pins an exact listener port without matching other numbers or command text', () => {
+  const extra = binding({ pid: 3000, port: 30001, command: 'proxy :3000' });
+  const ports = [...bindings, extra];
+  assert.deepEqual(
+    filterPortBindings(ports, projects, {
+      ...all,
+      query: ' :3000 ',
+      project: 'alpha',
+      kind: 'SERVICE',
+    }),
+    bindings.slice(0, 2),
+  );
+  assert.equal(filterPortBindings(ports, projects, { ...all, query: '3000' }).length, 4);
+  assert.equal(filterPortBindings(ports, projects, { ...all, query: ':300' }).length, 0);
+});
+
+test('project port links only focus one unambiguous service PID within the project', () => {
+  const other = binding({ pid: 21, process_kind: 'DEVELOPMENT_TOOL' });
+  assert.equal(projectPortPid([...bindings, other], 'alpha', 3000), 11);
+  assert.equal(projectPortPid(bindings, 'alpha', 8000), null);
+  assert.equal(projectPortPid([...bindings, binding({ pid: 21 })], 'alpha', 3000), null);
+  assert.equal(projectPortPid([], 'alpha', 3000), null);
+});
+
+test('dual-stack rows reflect visible families and IPv6 listener addresses have brackets', () => {
+  assert.equal(portRows(bindings)[0].dualStack, true);
+  assert.equal(portRows([binding(), binding({ address: '0.0.0.0' })])[0].dualStack, false);
+  assert.equal(listenerAddress(bindings[0]), '127.0.0.1:3000');
+  assert.equal(listenerAddress(bindings[1]), '[::1]:3000');
+  assert.equal(listenerAddress(binding({ family: 'IPv6', address: '[::1]' })), '[::1]:3000');
+});
+
 test('unknown purpose and externally launched project processes remain distinct from managed services', () => {
   assert.deepEqual(
     filterPortBindings(bindings, projects, { ...all, query: '未关联项目' }).map((p) => p.pid),
     [13],
   );
   assert.deepEqual(
-    filterPortBindings(bindings, projects, { ...all, query: 'Unassigned project' }).map((p) => p.pid),
+    filterPortBindings(bindings, projects, { ...all, query: 'Unassigned project' }).map(
+      (p) => p.pid,
+    ),
     [13],
   );
   assert.deepEqual(
@@ -138,4 +178,47 @@ test('conflicts include other managed and external PIDs, and never claim externa
   assert.equal(conflictingBindings([external], [3000], 'java-api').length, 1);
   assert.equal(conflictingBindings(bindings, [3000], 'other-api').length, 3);
   assert.deepEqual(bindings, before);
+});
+
+test('overview groups actual service listeners by PID, including unassigned processes', () => {
+  const project = { id: 'alpha', name: 'Shop' };
+  const service = { id: 'api', project_id: 'alpha', name: 'Shop API', expected_ports: [9000] };
+  const rows = overviewProcesses(
+    [
+      binding({ pid: 14, project_id: null }),
+      binding({ source: 'DEVNOOK', service_id: 'api', port: 5500 }),
+      binding({ source: 'DEVNOOK', service_id: 'api', port: 3000 }),
+      binding({ source: 'DEVNOOK', service_id: 'api', port: 3000, family: 'IPv6' }),
+      binding({ pid: 12, process_kind: 'DEVELOPMENT_TOOL' }),
+      binding({ pid: 13, process_kind: 'UNKNOWN' }),
+    ],
+    [project],
+    [service],
+  );
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].ports, [3000, 5500]);
+  assert.equal(rows[0].name, 'Shop API');
+  assert.equal(rows[0].managed, true);
+  assert.equal(rows[1].project, undefined);
+  assert.equal(rows[1].managed, false);
+});
+
+test('overview never claims external PIDs or picks a name from another project', () => {
+  const service = { id: 'api', project_id: 'beta', name: 'Other API' };
+  const rows = overviewProcesses(
+    [
+      binding({ service_id: 'api', project_id: 'beta' }),
+      binding({ pid: 12, source: 'DEVNOOK', service_id: 'api' }),
+    ],
+    [],
+    [service],
+  );
+  assert.deepEqual(
+    rows.map((row) => [row.managed, row.name]),
+    [
+      [false, 'node'],
+      [true, 'node'],
+    ],
+  );
+  assert.deepEqual(overviewProcesses([], [], []), []);
 });

@@ -1,4 +1,4 @@
-import type { PortBinding, Project } from './types';
+import type { PortBinding, Project, ServiceDefinition } from './types';
 
 // Presentation groups describe the reported process name, not a project's stack
 // or its ownership. They must never be used to decide whether a PID can stop.
@@ -43,6 +43,8 @@ export function filterPortBindings(
   filters: PortFilters,
 ) {
   const names = new Map(projects.map((p) => [p.id, p.name]));
+  const query = filters.query.trim().toLowerCase();
+  const exactPort = /^:(\d+)$/.exec(query);
   return ports.filter((p) => {
     if (
       filters.project === 'EXTERNAL'
@@ -55,6 +57,7 @@ export function filterPortBindings(
     if (filters.kind !== 'ALL' && (p.process_kind || 'UNKNOWN') !== filters.kind) return false;
     const source = p.source === 'DEVNOOK' ? 'DEVNOOK' : 'OBSERVED';
     if (filters.source !== 'ALL' && source !== filters.source) return false;
+    if (exactPort) return p.port === Number(exactPort[1]);
     return [
       p.port,
       p.pid,
@@ -66,16 +69,79 @@ export function filterPortBindings(
     ]
       .join(' ')
       .toLowerCase()
-      .includes(filters.query.toLowerCase());
+      .includes(query);
   });
 }
 
 export function portRows(bindings: PortBinding[]) {
-  return [...new Map(bindings.map((p) => [`${p.pid}:${p.port}`, p])).values()];
+  const rows = new Map<string, PortBinding & { dualStack: boolean }>();
+  for (const binding of bindings) {
+    const key = `${binding.pid}:${binding.port}`;
+    const row = rows.get(key);
+    if (!row) rows.set(key, { ...binding, dualStack: false });
+    else if (row.family !== binding.family) row.dualStack = true;
+  }
+  return [...rows.values()];
+}
+
+export function projectPortPid(bindings: PortBinding[], projectId: string, port: number) {
+  let pid: number | null = null;
+  for (const binding of bindings) {
+    if (
+      binding.project_id !== projectId ||
+      binding.process_kind !== 'SERVICE' ||
+      binding.port !== port
+    )
+      continue;
+    if (pid !== null && pid !== binding.pid) return null;
+    pid = binding.pid;
+  }
+  return pid;
+}
+
+export function listenerAddress({
+  address,
+  port,
+  family,
+}: Pick<PortBinding, 'address' | 'port' | 'family'>) {
+  return family === 'IPv6' ? `[${address.replace(/^\[|\]$/g, '')}]:${port}` : `${address}:${port}`;
 }
 
 export function conflictingBindings(ports: PortBinding[], expected: number[], serviceId: string) {
   return ports.filter(
     (p) => expected.includes(p.port) && !(p.source === 'DEVNOOK' && p.service_id === serviceId),
+  );
+}
+
+// One listener process can bind multiple ports, addresses and IP families.
+export function overviewProcesses(
+  bindings: PortBinding[],
+  projects: Project[],
+  services: ServiceDefinition[],
+) {
+  const projectById = new Map(projects.map((p) => [p.id, p]));
+  const serviceById = new Map(services.map((s) => [s.id, s]));
+  const processes = new Map<number, { binding: PortBinding; ports: Set<number> }>();
+  for (const binding of bindings) {
+    if (binding.process_kind !== 'SERVICE') continue;
+    let process = processes.get(binding.pid);
+    if (!process) {
+      process = { binding, ports: new Set() };
+      processes.set(binding.pid, process);
+    }
+    process.ports.add(binding.port);
+  }
+  return Array.from(processes.values(), ({ binding, ports }) => {
+    const project = projectById.get(binding.project_id ?? '');
+    const managed = binding.source === 'DEVNOOK' && !!binding.service_id;
+    const service = managed && binding.service_id ? serviceById.get(binding.service_id) : undefined;
+    const name = service && service.project_id === binding.project_id ? service.name : binding.name;
+    return { project, managed, name, binding, ports: [...ports].sort((a, b) => a - b) };
+  }).sort(
+    (a, b) =>
+      Number(!a.project) - Number(!b.project) ||
+      (a.project?.name ?? '').localeCompare(b.project?.name ?? '') ||
+      a.ports[0] - b.ports[0] ||
+      a.binding.pid - b.binding.pid,
   );
 }

@@ -13,3 +13,5 @@ Phase 3 adds clap (MIT OR Apache-2.0) and sha2 (MIT OR Apache-2.0), pinned in Ca
 The desktop language adapter directly uses the already pinned objc2-foundation 0.3.2 (MIT) to read the first macOS preferred language. No system language setting is changed.
 
 The DevNook product website uses original HTML, CSS, copy, the repository's own logo, and screenshots captured from its isolated UI fixtures. The localhost website and repository informed the information structure; their source code, copy, screenshots, and visual assets are not incorporated. The website uses locally available system fonts and no third-party font service.
+
+The background task inventory directly uses the existing Cargo.lock versions of plist (MIT) and chrono (MIT OR Apache-2.0).

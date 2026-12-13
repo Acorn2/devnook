@@ -389,6 +389,26 @@ fn pnpm_workspace_launch(
     })
 }
 
+impl crate::ipc::CoreClient {
+    /// Resolve registered paths once through the existing UDS client. The UI
+    /// cannot supply filesystem paths. A missing directory only affects its row.
+    pub fn project_service_drafts(
+        &self,
+        project_ids: Vec<String>,
+    ) -> Result<BTreeMap<String, Option<Vec<ServiceDraft>>>, String> {
+        let requested: HashSet<_> = project_ids.into_iter().collect();
+        Ok(self
+            .projects()?
+            .into_iter()
+            .filter(|p| requested.contains(&p.candidate.id))
+            .map(|p| {
+                let drafts = Core::project_drafts(&p.candidate).ok();
+                (p.candidate.id, drafts)
+            })
+            .collect())
+    }
+}
+
 impl Core {
     pub fn service_drafts(&self, project_id: &str) -> Result<Vec<ServiceDraft>, String> {
         let project = self
@@ -396,19 +416,30 @@ impl Core {
             .into_iter()
             .find(|p| p.candidate.id == project_id)
             .ok_or("项目不存在")?;
-        let root = Path::new(&project.candidate.canonical_path);
+        Self::project_drafts(&project.candidate)
+    }
+
+    fn project_drafts(candidate: &crate::model::Candidate) -> Result<Vec<ServiceDraft>, String> {
+        let root = Path::new(&candidate.canonical_path);
         let canonical = root.canonicalize().map_err(|_| "项目目录不可访问")?;
         if canonical != root {
             return Err("项目目录已改变，请重新扫描".into());
         }
-        let mut paths = vec![project.candidate.canonical_path.clone()];
+        let mut paths = vec![candidate.canonical_path.clone()];
         paths.extend(
-            project
-                .candidate
+            candidate
                 .components
                 .iter()
                 .map(|c| c.canonical_path.clone()),
         );
+        Ok(Self::drafts_for_paths(root, &candidate.id, paths))
+    }
+
+    pub(crate) fn drafts_for_paths(
+        root: &Path,
+        project_id: &str,
+        paths: Vec<String>,
+    ) -> Vec<ServiceDraft> {
         let workspace_members = pnpm_workspace_members(root, paths.iter().map(String::as_str));
         let mut seen = HashSet::new();
         let mut drafts = Vec::new();
@@ -516,10 +547,10 @@ impl Core {
         }
         drafts.sort_by_key(|d| {
             (
-                d.definition.working_directory == project.candidate.canonical_path,
+                Path::new(&d.definition.working_directory) == root,
                 d.definition.name.clone(),
             )
         });
-        Ok(drafts)
+        drafts
     }
 }

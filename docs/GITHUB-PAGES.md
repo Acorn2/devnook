@@ -29,12 +29,44 @@ pnpm site:preview
 | `site/release.mjs`               | 双架构发布清单校验、候选合并与校验文件名     |
 | `site/style.css`                 | 响应式布局与浅暗主题                         |
 | `site/main.js` / `site/theme.js` | 导航、主题、截图与复制交互                   |
+| `site/scenarios.mjs` / `site/scenarios.js` / `site/scenarios.css` | 三段模拟体验的双语模板、交互和样式 |
+| `site/launchpad.js` / `site/launchpad.css` | 首屏示例状态、键盘操作、响应式布局与雨雪效果 |
 | `site/assets/`                   | 本项目 Logo、演示截图和 `demos/` 短片            |
 | `site/release.json`              | 实际版本、架构、体积、校验和、签名和公开状态 |
 | `scripts/build-site.mjs`         | 生成两种语言的 HTML、静态资源与 sitemap      |
 | `.github/workflows/pages.yml`    | 静态构建、检查及 GitHub Pages 部署           |
 
-截图和实操短片均使用隔离演示数据，不包含用户真实项目或进程。四段短片共用当前桌面界面的中文画面，两个语言页面各自使用本地化封面并默认启用对应的 WebVTT 字幕。发布时检查首屏的 `#demo-ports`、短片目录 `#demos`、两种字幕以及静态视频资源。官网展示终端只读查询示例和 Agent Skill 使用说明。主题偏好独立保存在 `devnook.site.appearance`；不加载第三方字体或统计脚本。
+## 官网功能清单与版本核对
+
+官网、中文 README 和英文 README 都把 DevNook 定义为 macOS 上的开源本地开发工作台。`site/capabilities.mjs` 集中维护 `#capabilities` 的九个能力模块、语言文案、新增标识和演示入口。核对范围时，用上一版本标签和当前源码逐项比较。下载以 `site/release.json` 记录的已发布资产为准。
+
+下表的前端文件位于 `apps/desktop/src/`，Rust 文件位于 `crates/devnook-core/src/`，除非另有目录说明。
+
+| 模块 | v0.1.12 | v0.1.13 新增 | 核对入口 |
+| --- | --- | --- | --- |
+| 项目 | 扫描、导入、收藏分类、开发应用与页面 | 服务计数、悬停和键盘预览 | `scanner.rs`、`ProjectServices.tsx`、`ProjectPages.tsx` |
+| AI 接入 | Skill 1.0.3 单项目预览和登记 | Skill 2.4.0 桌面审阅、目录批量与选定项目同步 | `AgentsPage.tsx`、`skills/devnook-register/SKILL.md` |
+| 快捷启动 | 通过服务或方案入口操作 | 主窗口搜索、全局快捷键 | `QuickLaunch.tsx`、`GlobalShortcutModel.ts`、`apps/desktop/src-tauri/src/quick_launch.rs` |
+| 服务与日志 | 服务启停、运行日志、外部监听 | 服务总览和按项目查看 | `ServicesPage.tsx`、`RunLogPanel.tsx`、`supervisor.rs` |
+| 启动方案 | 依赖就绪、实例复用、失败回滚 | 依赖图、恢复开发现场 | `workspace.rs`、`DependencyGraph.tsx`、`SessionRestore.tsx` |
+| 菜单栏 | 搜索、查看服务和端口、托管正常停止 | 状态筛选、复制监听地址等 | `TrayPanel.tsx`、`TrayPresentation.ts` |
+| 端口 | 进程与目录、关联项目、跳转日志、身份核验 | 快速启动也能搜索 PID 和实际端口 | `process.rs`、`PortPresentation.ts`、`QuickLaunch.tsx` |
+| 后台任务 | 无独立检查页 | 只读检查用户和第三方 launchd 配置、当前用户 Cron | `background_tasks.rs`、`BackgroundTasks.tsx` |
+| Mac 体验 | 双架构、中英文、浅暗主题、本机存储与钥匙串 | 初雪和雨夜 | `Appearance.tsx`、`Atmosphere.tsx`、`secrets.rs` |
+
+发布新版时同时复核卡片、首屏说明、下载提示和 README 的版本说明。整项新增时使用 `isNew`，已有功能中的增量写在 `extra`。`pnpm site:check` 会检查模块、演示入口、内部链接和 README 引用的动图及截图。
+
+## 首屏与演示验收
+
+首屏 `#try` 使用虚构的项目和固定命令文本。在浏览器里模拟 ⌃⌘K 快速启动、搜索已保存的方案、核对命令和按依赖顺序就绪，不连接 Core、不访问本机项目或执行命令。页面模拟与桌面录屏分别标注。两个 README 的 `site/assets/launchpad-{zh,en}.gif` 截自对应语言的交互演示。调整流程或布局后应同步检查动图。
+
+- 首次进入可见区域自动播放一次。点击键帽或「试试快捷启动」打开搜索，演示区获得焦点时也可按 ⌃⌘K。网页不注册系统快捷键。检查暂停、重播、手动搜索、空结果、方向键选择、回车预览、取消、确认和重置。核对服务就绪前不显示监听端口。切换标签页或滚离演示后暂停计时。
+- 检查中英文、浅色初雪、深色雨夜和窄屏布局。系统开启「减少动态效果」时默认静止，仍可手动操作。禁用 JavaScript 时显示总览图并可直接打开 MP4。
+- `#workflow` 使用同一组数据库、API 和前端服务对比手动输入命令与复用已保存方案。检查滚动进入时依次出现的终端窗口、就绪结果及重播，减少动态效果时直接显示完整对比。
+- `#scenarios` 提供网页模拟，三段体验使用独立的示例状态。直接进入 `#sync-preview` 检查单选、多选、空选禁用和模拟保存，进入 `#restore-preview` 对比选择 API 与前端时的复用和补启，进入 `#tasks-preview` 搜索 report、展开配置和测试空结果。重置只影响当前场景。AI 示例指令由访客主动复制，失败时保留可选中的原文。
+- `site/assets/demos/06-return-to-project-{zh,en}.mp4` 为网页交互的 21 秒模拟短片，每个场景 7 秒，配套 `06-return-to-project.{zh,en}.vtt`。修改场景时同步核对画面和字幕。视频按需加载，禁用脚本后仍可打开 MP4。验收字幕使用本地 HTTP 预览。
+- `#features` 使用一组导航切换五个实操场景，保留四段 v0.1.12 录屏。检查直接进入 `#demo-projects`、`#demo-services`、`#demo-ports`、`#demo-plans` 和 `#tray` 时能显示相应内容。切换场景时暂停隐藏的视频，禁用脚本后顺序显示全部场景。端口场景内的 15 秒演示由 `#port-story` 对话框播放，不支持对话框时直达 MP4。检查视频关闭、重播、`#demos` 锚点和跟随页面语言的 WebVTT 字幕。全部截图与视频使用隔离演示数据。
+- 主题保存在 `devnook.site.appearance`，不加载第三方字体或统计脚本。
 
 ## GitHub Pages 设置
 
@@ -50,6 +82,12 @@ pnpm site:preview
 如果 fork 到其他仓库，请修改 `site/content.mjs` 的 `repo`、`origin` 和 `basePath`，同时同步发布资产 URL 的校验规则。保持官网路径与预览服务器一致。
 
 配置依据：[GitHub Pages 自定义工作流](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)。
+
+## 分享与首次使用
+
+- 首页快捷启动、三段互动体验和五个桌面实操场景均可复制官网链接。分享地址使用当前语言的 canonical 地址与场景锚点，不包含搜索词、勾选状态或查询参数。切换语言保留当前锚点。剪贴板不可用时展示可手动复制的地址。本地预览也会生成官网地址，新锚点需在部署后才能对外使用。
+- 中英文页面分别使用 `site/assets/share-zh.png` 和 `site/assets/share-en.png`。两张 1200 × 630 封面使用首屏模拟项目的就绪画面。修改首屏时核对项目、端口、模拟标记和宣传语。所有锚点共享各自语言的 Open Graph 和 Twitter Card 封面。
+- 下载入口 `#download` 展示版本与升级提示，`#installers` 按芯片列出发布清单里的安装包，未发布的架构不提供 DMG 和校验文件下载。仅在有公开安装包时显示 `#first-run` 指引。复测两个架构的校验文件名、签名与公证说明，并从首次使用指引跳到导入和启动演示。
 
 ## 下载状态
 

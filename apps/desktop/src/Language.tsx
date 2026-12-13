@@ -9,7 +9,7 @@ export const useLanguage = () =>
 export function LanguageSettings() {
   const { language, storageError } = useLanguage();
   return (
-    <section className="settings-section" aria-labelledby="language-title">
+    <section className="settings-section language-settings" aria-labelledby="language-title">
       <div className="settings-section-title">
         <Languages size={20} />
         <div>
@@ -28,13 +28,11 @@ export function LanguageSettings() {
           if (value === 'zh' || value === 'en') changeLanguage(value);
         }}
       />
-      <p className="appearance-hint" role="status">
-        {t(
-          storageError
-            ? '语言已切换，但无法保存选择；重新打开后可能恢复默认。'
-            : '立即切换，自动记住；无需保存设置。',
-        )}
-      </p>
+      {storageError && (
+        <p className="appearance-hint" role="alert">
+          {t('语言已切换，但无法保存选择；重新打开后可能恢复默认。')}
+        </p>
+      )}
     </section>
   );
 }

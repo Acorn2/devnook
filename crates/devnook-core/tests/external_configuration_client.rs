@@ -482,3 +482,41 @@ fn managed_page_rechecks_the_pid_fingerprint_before_opening_the_subpath() {
         },
     );
 }
+
+#[test]
+fn project_drafts_share_one_library_read_and_isolate_missing_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::write(
+        root.join("package.json"),
+        r#"{"scripts":{"dev":"vite"},"dependencies":{"vite":"*"}} "#,
+    )
+    .unwrap();
+    let mut library = projects();
+    library[0]["canonical_path"] = json!(root);
+    let mut missing = library[0].clone();
+    missing["id"] = json!("missing");
+    missing["canonical_path"] = json!(root.join("missing"));
+    let mut ignored = library[0].clone();
+    ignored["id"] = json!("unrequested");
+    library.as_array_mut().unwrap().extend([missing, ignored]);
+    with_server(
+        vec![("list_projects", ok(library))],
+        Default::default(),
+        |client| {
+            let drafts = client
+                .project_service_drafts(vec![
+                    "app".into(),
+                    "missing".into(),
+                    "not-registered".into(),
+                ])
+                .unwrap();
+            assert_eq!(drafts.len(), 2);
+            assert!(drafts["missing"].is_none());
+            let rows = drafts["app"].as_ref().unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].definition.project_id, "app");
+            assert!(rows[0].command.contains("dev"));
+        },
+    );
+}

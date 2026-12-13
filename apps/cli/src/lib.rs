@@ -11,7 +11,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 use std::{
     ffi::OsString,
-    io::{self, IsTerminal, Write},
+    io::{self, IsTerminal, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -34,6 +34,10 @@ struct Cli {
 }
 #[derive(Subcommand)]
 enum Commands {
+    Registration {
+        #[command(subcommand)]
+        command: RegistrationCommand,
+    },
     Project {
         #[command(subcommand)]
         command: ProjectCommand,
@@ -57,7 +61,39 @@ enum Commands {
     Status,
 }
 #[derive(Subcommand)]
+enum RegistrationCommand {
+    /// Read-only project discovery without replacing the desktop scan.
+    Scan {
+        #[arg(long)]
+        root: String,
+    },
+    Preview {
+        #[arg(long)]
+        batch: bool,
+        /// Preview service changes in explicitly listed projects, desktop confirmation only.
+        #[arg(long, conflicts_with_all=["batch","desktop"])]
+        sync: bool,
+        /// Send the preview to DevNook for interactive selection. No CLI write handle.
+        #[arg(long, requires = "batch")]
+        desktop: bool,
+        #[arg(long)]
+        file: PathBuf,
+    },
+    BatchApply {
+        #[arg(long)]
+        batch_id: String,
+    },
+    Apply {
+        #[arg(long)]
+        plan_id: String,
+    },
+}
+#[derive(Subcommand)]
 enum ProjectCommand {
+    Inspect {
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+    },
     List,
     Register {
         path: String,
@@ -243,6 +279,42 @@ fn directory(value: Option<PathBuf>) -> Result<PathBuf, String> {
         })
         .ok_or("无法确定数据目录，请使用 --data-dir".into())
 }
+fn apply_batch(client: &CoreClient, mut id: String) -> Value {
+    let mut results = Vec::new();
+    let mut complete = 0;
+    let mut interrupted = None;
+    loop {
+        let mut step: Value =
+            match client.invoke_supported("registration_batch_next", json!({"batch_id":id})) {
+                Ok(result) => result,
+                Err(error) => {
+                    // The last request may have reached Core. Do not retry or infer its outcome.
+                    interrupted = Some(error);
+                    break;
+                }
+            };
+        if step["status"] == "complete" {
+            complete += 1;
+        }
+        let next = step.as_object_mut().and_then(|obj| obj.remove("next_id"));
+        results.push(step);
+        let Some(Value::String(next)) = next else {
+            break;
+        };
+        id = next;
+    }
+    let failed = results.len() - complete;
+    let status = if interrupted.is_none() && failed == 0 {
+        "complete"
+    } else if complete > 0 || results.iter().any(|r| r["status"] == "partial") {
+        "partial"
+    } else {
+        "failed"
+    };
+    json!({"mode":"batch-apply","status":status,"complete":complete,"not_complete":failed,
+      "results":results,"interrupted":interrupted})
+}
+
 fn run(cli: Cli) -> Result<(), String> {
     let client = CoreClient::new(
         &directory(cli.data_dir)?,
@@ -254,8 +326,59 @@ fn run(cli: Cli) -> Result<(), String> {
         read_only: false,
     });
     let result: Value = match cli.command {
+        Commands::Registration { command } => match command {
+            RegistrationCommand::Scan { root } => {
+                client.invoke_supported("registration_scan", json!({"root":root}))?
+            }
+            RegistrationCommand::BatchApply { batch_id } => {
+                confirm(cli.yes, &json!({"action":"registration_batch_apply"}))?;
+                apply_batch(&client, batch_id)
+            }
+            RegistrationCommand::Preview {
+                file,
+                batch,
+                sync,
+                desktop,
+            } => {
+                let reader: Box<dyn Read> = if file == Path::new("-") {
+                    Box::new(io::stdin())
+                } else {
+                    Box::new(std::fs::File::open(file).map_err(|_| "无法打开登记清单")?)
+                };
+                let mut bytes = Vec::new();
+                reader
+                    .take(245761)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "无法读取登记清单")?;
+                if bytes.len() > 245760 {
+                    return Err("登记清单超过 240 KiB".into());
+                }
+                let plan: Value =
+                    serde_json::from_slice(&bytes).map_err(|_| "登记清单 JSON 格式无效")?;
+                let method = if sync {
+                    "registration_sync_submit"
+                } else if desktop {
+                    "registration_batch_submit"
+                } else if batch {
+                    "registration_batch_preview"
+                } else {
+                    "registration_preview"
+                };
+                client.invoke_supported(method, json!({"plan":plan}))?
+            }
+            RegistrationCommand::Apply { plan_id } => {
+                confirm(cli.yes, &json!({"action":"registration_apply"}))?;
+                client.invoke_supported("registration_apply", json!({"plan_id":plan_id}))?
+            }
+        },
         Commands::Status => client.invoke("ping", json!({}))?,
         Commands::Project { command } => match command {
+            ProjectCommand::Inspect { path } => {
+                let path = std::env::current_dir()
+                    .map_err(|_| "当前目录不可访问")?
+                    .join(path);
+                client.invoke_supported("project_inspect", json!({"path":path}))?
+            }
             ProjectCommand::List => serde_json::to_value(client.projects()?).unwrap(),
             ProjectCommand::Register {
                 path,
@@ -506,7 +629,14 @@ fn run(cli: Cli) -> Result<(), String> {
             }
         },
     };
-    output(&result, cli.json)
+    output(&result, cli.json)?;
+    if result["mode"] == "batch-apply" && result["status"] != "complete" {
+        return Err("批量登记未全部完成，请核对 results 和 interrupted，重新盘点后再预览".into());
+    }
+    if result["mode"] == "apply" && result["status"] != "complete" {
+        return Err("登记未完成，请检查 completed 和 remaining 并重新预览".into());
+    }
+    Ok(())
 }
 /// The desktop executable only enters the CLI for known first arguments.
 pub fn is_cli_invocation(args: &[OsString]) -> bool {
@@ -519,6 +649,7 @@ pub fn is_cli_invocation(args: &[OsString]) -> bool {
     matches!(
         arg,
         "project"
+            | "registration"
             | "service"
             | "workspace"
             | "ports"
@@ -586,6 +717,7 @@ mod tests {
         assert!(!is_cli_invocation(&["devnook-desktop".into()]));
         for arg in [
             "project",
+            "registration",
             "service",
             "workspace",
             "ports",

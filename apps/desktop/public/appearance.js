@@ -13,5 +13,5 @@
   document.documentElement.style.colorScheme = appearance;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', appearance === 'dark' ? '#101318' : '#f2f5fa');
+    ?.setAttribute('content', appearance === 'dark' ? '#17191e' : '#f7f8fb');
 })();

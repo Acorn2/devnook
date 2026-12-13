@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, LoaderCircle } from 'lucide-react';
+import { Check, Clock, LoaderCircle } from 'lucide-react';
 import { Modal } from './components';
 import { t } from './i18n';
 import type { ServiceActionPreview } from './types';
@@ -17,14 +17,23 @@ export default function ActionConfirmation({
   const [remaining, setRemaining] = useState(preview.expires_in_seconds);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    const timer = setInterval(() => setRemaining((v) => Math.max(0, v - 1)), 1000);
+    const deadline = Date.now() + preview.expires_in_seconds * 1000;
+    const timer = setInterval(() => {
+      const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setRemaining(seconds);
+      if (seconds === 0) clearInterval(timer);
+    }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [preview.expires_in_seconds]);
   const force = preview.action === 'force_stop';
-  const action = force ? t('强制停止') : preview.action === 'restart' ? t('重启') : t('启动');
+  const action = force
+    ? t('确认强制停止')
+    : preview.action === 'restart'
+      ? t('确认重启')
+      : t('确认启动');
   return (
     <Modal
-      title={t('确认') + action + ' ' + preview.service.name}
+      title={action + ' ' + preview.service.name}
       subtitle={
         force
           ? t('SIGKILL 会立即中断托管进程组，请再次核对 PID 与归属。')
@@ -68,15 +77,8 @@ export default function ActionConfirmation({
             {preview.action === 'restart'
               ? t('重启会先正常停止原进程组；原进程不退出时会阻止新实例启动。')
               : t('端口冲突会阻止执行，不会自动停止其他进程。')}
-            <br />
-            {t('确认剩余')}
-            {remaining} {t('秒。')}
           </p>
         </details>
-        <span className="field-hint">
-          {t('确认剩余')}
-          {remaining} {t('秒。')}
-        </span>
         {force && (
           <label>
             {t('输入托管进程组 ID')}
@@ -91,10 +93,24 @@ export default function ActionConfirmation({
         )}
       </div>
       <div className="modal-actions">
+        {!busy && (
+          <span className="confirmation-time" data-urgent={remaining <= 10}>
+            <Clock size={14} aria-hidden="true" />
+            {remaining ? (
+              <span>
+                {t('确认剩余')}
+                {remaining} {t('秒。')}
+              </span>
+            ) : (
+              <span role="alert">{t('确认已过期，请重新预览。')}</span>
+            )}
+          </span>
+        )}
         <button className="button secondary" onClick={close}>
-          {t('取消')}
+          {busy ? t('关闭') : t('取消')}
         </button>
         <button
+          aria-busy={busy}
           className={'button ' + (force ? 'danger' : 'primary')}
           disabled={busy || !remaining || (force && pid !== String(preview.run?.pgid))}
           onClick={async () => {
@@ -107,8 +123,7 @@ export default function ActionConfirmation({
           }}
         >
           {busy ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
-          {t('确认')}
-          {action}
+          {busy ? t('正在提交…') : action}
         </button>
       </div>
     </Modal>

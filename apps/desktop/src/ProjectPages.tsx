@@ -20,7 +20,11 @@ const pageTarget = (project: Project, page: ProjectPage, services: readonly Serv
     ? `HTML · ${page.relative_path}`
     : `${projectPageService(project.id, page, services) || t('关联服务')} · ${page.relative_path}`;
 
-async function openPage(project: Project, page: ProjectPage, notify: (message: string) => void) {
+export async function openPage(
+  project: Project,
+  page: ProjectPage,
+  notify: (message: string) => void,
+) {
   await call<string>('open_project_page', { projectId: project.id, pageId: page.id });
   notify(t('已请求打开 {{0}}', [page.name]));
 }
@@ -218,6 +222,13 @@ export function ProjectPagesEditor({
   const pages = project.pages ?? [];
   const local = draft?.kind === 'LOCAL_HTML';
   const serviceField = useId();
+  const pageForm = useRef<HTMLFormElement>(null);
+  const editingPage = !!draft;
+  useLayoutEffect(() => {
+    if (!editingPage) return;
+    pageForm.current?.querySelector('input')?.focus({ preventScroll: true });
+    pageForm.current?.scrollIntoView({ block: 'nearest' });
+  }, [editingPage, draft?.id]);
 
   useEffect(() => {
     let active = true;
@@ -342,6 +353,7 @@ export function ProjectPagesEditor({
       )}
       {draft && (
         <form
+          ref={pageForm}
           className="form-stack project-page-form"
           onSubmit={(event) => {
             event.preventDefault();

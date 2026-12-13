@@ -1,0 +1,19 @@
+WEBVTT
+
+00:00:00.200 --> 00:00:03.900
+Review the new frontend command and add the missing API.
+
+00:00:04.000 --> 00:00:06.900
+Save selected changes without starting any services.
+
+00:00:07.200 --> 00:00:10.900
+Preview what the frontend needs to run.
+
+00:00:11.000 --> 00:00:13.900
+Reuse the database, then start the API and frontend in order.
+
+00:00:14.200 --> 00:00:17.700
+Search background tasks for report.
+
+00:00:17.800 --> 00:00:20.900
+The daily 08:30 task points to a missing script.

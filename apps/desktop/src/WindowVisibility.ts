@@ -12,15 +12,15 @@ export function useWindowVisible() {
     const window = getCurrentWindow();
     const update = () => {
       const request = ++version;
-      void window
-        .isVisible()
-        .then((value) => {
-          if (!cancelled && request === version) setVisible(value);
+      void Promise.all([window.isVisible(), window.isMinimized().catch(() => false)])
+        .then(([value, minimized]) => {
+          if (!cancelled && request === version) setVisible(value && !minimized);
         })
         .catch(() => {
           if (!cancelled && request === version) setVisible(false);
         });
     };
+    const resized = window.listen('tauri://resize', update);
     const changed = window.listen('tauri://focus', update);
     const blurred = window.listen('tauri://blur', update);
     const opened = window.listen('devnook:tray-opened', update);
@@ -33,7 +33,7 @@ export function useWindowVisible() {
     update();
     return () => {
       cancelled = true;
-      for (const pending of [changed, blurred, opened, navigated, shown, hidden])
+      for (const pending of [resized, changed, blurred, opened, navigated, shown, hidden])
         void pending.then((unlisten) => unlisten());
     };
   }, []);

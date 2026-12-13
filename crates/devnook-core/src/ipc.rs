@@ -158,6 +158,18 @@ impl CoreClient {
                 }
             }
         };
+        if matches!(
+            method,
+            "project_inspect"
+                | "registration_scan"
+                | "registration_batch_preview"
+                | "registration_sync_submit"
+                | "registration_batch_submit"
+        ) {
+            stream
+                .set_read_timeout(Some(Duration::from_secs(135)))
+                .map_err(|e| e.to_string())?;
+        }
         let bytes = serde_json::to_vec(&Request {
             version: VERSION,
             method: method.into(),
@@ -212,7 +224,7 @@ impl CoreClient {
     }
     // Use a distinct RPC when the old operation would ignore a required guard.
     // An unknown method is safe to report, never safe to retry as a legacy write.
-    fn invoke_supported<T: DeserializeOwned>(
+    pub fn invoke_supported<T: DeserializeOwned>(
         &self,
         method: &str,
         params: Value,
@@ -388,6 +400,12 @@ impl CoreClient {
     ) -> Result<Vec<crate::workspace::WorkspaceRun>, String> {
         self.invoke("workspace_history", json!({"id":id}))
     }
+    pub fn prepare_session_restore(
+        &self,
+        entries: Vec<crate::workspace::RestoreEntry>,
+    ) -> Result<crate::workspace::WorkspacePreview, String> {
+        self.invoke_supported("prepare_session_restore", json!({"entries":entries}))
+    }
     pub fn prepare_workspace_action(
         &self,
         id: &str,
@@ -426,6 +444,13 @@ fn is_concurrent_read_only(origin: &str, method: &str) -> bool {
                 | "list_development_apps"
                 | "inspect_development_app"
                 | "list_services"
+                | "registration_inbox"
+                | "registration_scan"
+                | "registration_batch_preview"
+                | "registration_sync_submit"
+                | "registration_batch_submit"
+                | "registration_batch_list"
+                | "project_inspect"
                 | "service_drafts"
                 | "external_service_configuration"
                 | "parse_service_command"
@@ -498,6 +523,16 @@ fn dispatch(core: &Arc<Core>, request: Request, shutdown: &AtomicBool) -> Result
                 "list_development_apps",
                 "inspect_development_app",
                 "list_services",
+                "registration_inbox",
+                "registration_review",
+                "project_inspect",
+                "registration_preview",
+                "registration_scan",
+                "registration_batch_preview",
+                "registration_sync_submit",
+                "registration_batch_submit",
+                "registration_batch_list",
+                "registration_batch_review",
                 "service_drafts",
                 "external_service_configuration",
                 "parse_service_command",
@@ -518,7 +553,15 @@ fn dispatch(core: &Arc<Core>, request: Request, shutdown: &AtomicBool) -> Result
             &client,
             &request.method,
             &request.params,
-            result.is_ok(),
+            result.as_ref().is_ok_and(|response| {
+                !matches!(
+                    request.method.as_str(),
+                    "registration_apply"
+                        | "registration_confirm"
+                        | "registration_batch_next"
+                        | "registration_batch_step"
+                ) || response["status"] == "complete"
+            }),
         )?;
     }
     result
@@ -530,6 +573,56 @@ fn dispatch_authorized(
 ) -> Result<Value, String> {
     match request.method.as_str() {
         "ping" => Ok(json!({"protocol": VERSION, "pid":std::process::id()})),
+        "registration_inbox" if request.context.origin == "GUI" => core.registration_inbox(),
+        "registration_review" if request.context.origin == "GUI" => {
+            core.registration_review(&param::<String>(request, "review_id")?)
+        }
+        "registration_confirm" if request.context.origin == "GUI" => core.registration_confirm(
+            &param::<String>(request, "review_id")?,
+            &param::<String>(request, "ticket")?,
+        ),
+        "registration_dismiss" if request.context.origin == "GUI" => {
+            core.registration_dismiss(&param::<String>(request, "review_id")?)
+        }
+        "project_inspect" if request.context.origin == "CLI" => {
+            core.project_inspect(&param::<String>(request, "path")?)
+        }
+        "registration_sync_submit" if request.context.origin == "CLI" => {
+            core.registration_sync_submit(param(request, "plan")?)
+        }
+        "registration_batch_submit" if request.context.origin == "CLI" => {
+            core.registration_batch_submit(param(request, "plan")?)
+        }
+        "registration_batch_list" if request.context.origin == "GUI" => {
+            core.registration_batch_list()
+        }
+        "registration_batch_review" if request.context.origin == "GUI" => {
+            core.registration_batch_review(&param::<String>(request, "review_id")?)
+        }
+        "registration_batch_step" if request.context.origin == "GUI" => core
+            .registration_batch_step(
+                &param::<String>(request, "review_id")?,
+                &param::<String>(request, "ticket")?,
+                &param::<Vec<usize>>(request, "selected")?,
+            ),
+        "registration_batch_dismiss" if request.context.origin == "GUI" => {
+            core.registration_batch_dismiss(&param::<String>(request, "review_id")?)
+        }
+        "registration_scan" if request.context.origin == "CLI" => {
+            core.registration_scan(&param::<String>(request, "root")?)
+        }
+        "registration_batch_preview" if request.context.origin == "CLI" => {
+            core.registration_batch_preview(param(request, "plan")?)
+        }
+        "registration_batch_next" if request.context.origin == "CLI" => {
+            core.registration_batch_next(&param::<String>(request, "batch_id")?)
+        }
+        "registration_preview" if request.context.origin == "CLI" => {
+            core.registration_preview(param(request, "plan")?)
+        }
+        "registration_apply" if request.context.origin == "CLI" => {
+            core.registration_apply(&param::<String>(request, "plan_id")?)
+        }
         "list_projects" => value(core.projects()),
         "get_settings" => value(core.settings()),
         "list_development_apps" => value(core.development_apps()),
@@ -659,6 +752,9 @@ fn dispatch_authorized(
         "save_workspace" => value(core.save_workspace(param(request, "group")?)),
         "remove_workspace" => value(core.remove_workspace(&param::<String>(request, "id")?)),
         "workspace_history" => value(core.workspace_history(&param::<String>(request, "id")?)),
+        "prepare_session_restore" if request.context.origin == "GUI" => {
+            value(core.prepare_session_restore(param(request, "entries")?))
+        }
         "prepare_workspace_action" => value(core.prepare_workspace_action(
             &param::<String>(request, "id")?,
             &param::<String>(request, "action")?,
@@ -805,6 +901,32 @@ mod tests {
     use crate::access::{GrantInput, RequestContext};
 
     #[test]
+    fn session_restore_preview_is_gui_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let core = Arc::new(Core::new(&temp.path().join("session.db")).unwrap());
+        for origin in ["GUI", "CLI", "MCP"] {
+            let error = dispatch(
+                &core,
+                Request {
+                    version: 10,
+                    method: "prepare_session_restore".into(),
+                    params: json!({"entries":[]}),
+                    context: RequestContext {
+                        origin: origin.into(),
+                        ..Default::default()
+                    },
+                },
+                &AtomicBool::new(false),
+            )
+            .unwrap_err();
+            assert_eq!(
+                error.contains("请选择") || error.contains("同一现场"),
+                origin == "GUI"
+            );
+        }
+    }
+
+    #[test]
     fn project_page_dispatch_keeps_the_v10_local_and_mcp_permissions() {
         let temp = tempfile::tempdir().unwrap();
         fs::write(temp.path().join("index.html"), "<h1>Fixture</h1>").unwrap();
@@ -857,6 +979,25 @@ mod tests {
             },
         ] {
             for (method, params) in [
+                ("project_inspect", json!({"path":temp.path()})),
+                (
+                    "registration_preview",
+                    json!({"plan":{"project":{"path":temp.path()}}}),
+                ),
+                ("registration_apply", json!({"plan_id":"invalid"})),
+                ("registration_scan", json!({})),
+                ("registration_batch_preview", json!({})),
+                ("registration_batch_next", json!({})),
+                ("registration_sync_submit", json!({})),
+                ("registration_batch_submit", json!({})),
+                ("registration_batch_list", json!({})),
+                ("registration_batch_review", json!({})),
+                ("registration_batch_step", json!({})),
+                ("registration_batch_dismiss", json!({})),
+                ("registration_inbox", json!({})),
+                ("registration_review", json!({})),
+                ("registration_confirm", json!({})),
+                ("registration_dismiss", json!({})),
                 ("register_project", registration.clone()),
                 ("save_project_page", page_input.clone()),
                 ("remove_project_page", page_key.clone()),

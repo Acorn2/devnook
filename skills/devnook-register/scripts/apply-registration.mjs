@@ -4,22 +4,18 @@ import {
   constants,
   existsSync,
   lstatSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
-  rmdirSync,
   statSync,
-  writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SCRIPT_PATH = realpathSync(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(path.dirname(SCRIPT_PATH), '../../..');
 const PROJECT_TYPES =
-  'NODE JAVA PYTHON RUST GO DOTNET PHP RUBY DART SWIFT CPP STATIC UNKNOWN'.split(' ');
+  'NODE JAVA PYTHON RUST GO DOTNET PHP RUBY DART SWIFT CPP STATIC MIXED UNKNOWN'.split(' ');
 const RUNTIMES = ['NODE', 'PYTHON', 'JAVA', 'OTHER'];
 const PAGE_KINDS = ['LOCAL_HTML', 'SERVICE_PATH'];
 const SERVICE_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -32,10 +28,15 @@ const CREDENTIAL_NAME =
   /^(?:.*_)?(?:token|password|passwd|secret|api_?key|authorization|auth|cookie|credentials?)$|_key$/i;
 const CONTROL = /\p{Cc}/u;
 const MAX_CONFIG_BYTES = 131_072;
-const NEW_ID = '00000000-0000-4000-8000-000000000000';
-const HELP = `用法：node apply-registration.mjs --plan <file|-> [--dry-run | --apply]
-                                [--cli <path>] [--data-dir <absolute-path>]
-默认 --dry-run。--plan - 从 stdin 读取 JSON。保存配置不会执行项目命令。`;
+const HELP = `用法：node apply-registration.mjs <操作> [--cli <路径>] [--data-dir <隔离目录>]
+  --inspect-projects <file|->    只读检查指定的已登记项目，输入绝对路径数组
+  --sync <file|->                提交 {paths,plans} 服务差异，仅桌面确认
+  --scan <根目录> [--offset N --limit N]  只读列出候选，指定 limit 时分组盘点
+  --batch <file|-> [--dry-run] [--desktop]    统一预览 {root,plans}，只允许新增
+  --apply --batch-id <batch_id>   逐项目保存已确认的批次
+  --inspect <项目目录>             只读查看项目与候选入口
+  --plan <file|-> [--dry-run]     预览清单，返回一次性 plan_id
+  --apply --plan-id <plan_id>     只保存已确认的预览，不启动服务`;
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -326,9 +327,14 @@ function serviceInput(input, index, root) {
     );
   }
   const check = readinessInput(readiness, `${label}.readiness`);
-  array(expected_ports, `${label}.expected_ports`, check.detectedPort === null ? 32 : 31).forEach(
-    (port) => integer(port, `${label}.expected_ports`, 1, 65_535),
-  );
+  array(
+    expected_ports,
+    `${label}.expected_ports`,
+    check.detectedPort === null ||
+      (Array.isArray(expected_ports) && expected_ports.includes(check.detectedPort))
+      ? 32
+      : 31,
+  ).forEach((port) => integer(port, `${label}.expected_ports`, 1, 65_535));
   integer(stop_grace_seconds, `${label}.stop_grace_seconds`, 1, 30);
   integer(log_limit_kb, `${label}.log_limit_kb`, 64, 10_240);
   return {
@@ -470,7 +476,18 @@ export function validatePlan(input) {
   } = fields(input, '登记清单', ['project', 'services', 'workspaces', 'pages']);
   const root = projectInput(project);
   const definitions = array(services, 'services').map((value, index) =>
-    serviceInput(value, index, root.path),
+    // These placeholders are for static validation only. Only Core can merge an ID patch.
+    serviceInput(
+      value?.id
+        ? { name: value.id, runtime_type: 'OTHER', executable: 'existing', ...value }
+        : value,
+      index,
+      root.path,
+    ),
+  );
+  requireValue(
+    services.every((s) => Buffer.byteLength(JSON.stringify(s)) <= MAX_CONFIG_BYTES),
+    '服务配置超过 128 KiB',
   );
   const groups = array(workspaces, 'workspaces').map(workspaceInput);
   const links = array(pages, 'pages', 32).map((value, index) => pageInput(value, index, root.path));
@@ -527,188 +544,20 @@ export function validatePlan(input) {
   };
 }
 
-function matchExisting(input, records, label, sameTarget = (record) => record.name === input.name) {
-  const matches = records.filter(
-    input.id === undefined ? sameTarget : (record) => record.id === input.id,
-  );
-  requireValue(matches.length <= 1, `${label} 匹配多条现有记录，请指定 ID`);
-  requireValue(
-    input.id === undefined || matches.length === 1,
-    `${label} 指定的 ID 不存在或不属于当前项目`,
-  );
-  return matches[0];
-}
-
-function identity(existing) {
-  return {
-    id: existing?.id ?? '',
-    revision: existing?.revision ?? '',
-    created_at: existing?.created_at ?? 0,
-    updated_at: existing?.updated_at ?? 0,
-  };
-}
-
-function samePage(left, right) {
-  return (
-    left.kind === right.kind &&
-    left.relative_path === right.relative_path &&
-    (left.service_id ?? null) === (right.service_id ?? null)
-  );
-}
-
-export function buildActions(plan, { project, definitions, workspaces, pages }) {
-  const definitionsById = new Map(definitions.map((definition) => [definition.id, definition]));
-  const local = definitions.filter((definition) => definition.project_id === project?.id);
-  const services = plan.services.map(({ definition, requestedSecrets, detectedPort }) => {
-    const existing = matchExisting(definition, local, `服务「${definition.name}」`);
-    const previousKeys = existing?.secret_keys ?? [];
-    const keys = requestedSecrets ?? previousKeys;
-    const secretKeys = keys.filter((key) => previousKeys.includes(key));
-    const pending = keys.filter((key) => !previousKeys.includes(key));
-    requireValue(
-      secretKeys.length + Object.keys(definition.environment).length <= 100,
-      `服务「${definition.name}」的环境变量超过 100 项`,
-    );
-    requireValue(
-      secretKeys.every((key) => !Object.hasOwn(definition.environment, key)),
-      `服务「${definition.name}」的普通变量与已有 Keychain 键重名`,
-    );
-    return {
-      key: existing?.id ?? Symbol(definition.name),
-      existing,
-      pending,
-      detectedPort,
-      definition: { ...definition, secret_keys: secretKeys },
-    };
-  });
-  const byName = new Map(services.map((entry) => [entry.definition.name, entry.key]));
-  const byKey = new Map(services.map((entry) => [entry.key, entry]));
-  requireValue(byKey.size === services.length, '多个服务条目指向同一个现有 ID');
-
-  function requireLocalService(key, label) {
-    if (byKey.has(key)) return;
-    const definition = definitionsById.get(key);
-    requireValue(definition, `${label}：服务不存在或已归档`);
-    requireValue(definition.project_id === project?.id, `${label}必须关联本项目服务`);
-  }
-
-  function resolveReference(ref, label) {
-    const named = byName.get(ref);
-    const identified = definitionsById.has(ref) ? ref : undefined;
-    requireValue(
-      !named || !identified || named === identified,
-      `服务引用「${ref}」同时指向不同的名称和 ID`,
-    );
-    requireValue(named || identified, `服务引用不存在或已归档：${ref}`);
-    const key = named ?? identified;
-    requireLocalService(key, label);
-    return key;
-  }
-  for (const entry of services) {
-    const label = `服务「${entry.definition.name}」的依赖`;
-    entry.dependencies = unique(
-      entry.definition.dependencies.map((ref) => resolveReference(ref, label)),
-      label,
-    );
-  }
-  function dependenciesOf(key) {
-    requireLocalService(key, '展开启动依赖时');
-    const dependencies = byKey.get(key)?.dependencies ?? definitionsById.get(key)?.dependencies;
-    requireValue(dependencies, '依赖服务不存在或已归档');
-    return dependencies;
-  }
-  for (const entry of services) ordered([entry.key], dependenciesOf, 128);
-  const serviceActions = ordered(
-    services.map((entry) => entry.key),
-    dependenciesOf,
-  ).flatMap((key) => byKey.get(key) ?? []);
-
-  const groups = plan.workspaces.map((input) => {
-    const label = `启动方案「${input.name}」`;
-    const existing = matchExisting(input, workspaces, label);
-    if (existing) {
-      requireValue(
-        project &&
-          existing.service_ids.length > 0 &&
-          existing.service_ids.every((id) => definitionsById.get(id)?.project_id === project.id),
-        `${label}包含其他项目或不可核验的服务，请使用本项目独有的启动方案名称`,
-      );
-    }
-    const keys = unique(
-      input.services.map((ref) => resolveReference(ref, label)),
-      `${label}的入口服务`,
-    );
-    ordered(keys, dependenciesOf, 128);
-    return { input, existing, keys };
-  });
-  unique(
-    groups.flatMap(({ existing }) => existing?.id ?? []),
-    '实际匹配的启动方案 ID',
-  );
-
-  const links = plan.pages.map((input) => {
-    const key =
-      input.service === undefined ? null : resolveReference(input.service, `页面「${input.name}」`);
-    const target = { ...input, service_id: key };
-    const existing = matchExisting(input, pages, `页面「${input.name}」`, (page) =>
-      samePage(page, target),
-    );
-    return { target, existing };
-  });
-  unique(
-    links.flatMap(({ existing }) => existing?.id ?? []),
-    '实际匹配的页面 ID',
-  );
-  requireValue(
-    pages.length + links.filter(({ existing }) => !existing).length <= 32,
-    '登记后每个项目最多保存 32 个快捷页面',
-  );
-  links.forEach(({ target }, index) => {
-    requireValue(
-      !links.slice(0, index).some((link) => samePage(link.target, target)),
-      '登记清单存在重复页面目标',
-    );
-  });
-  // Check payload size before any save. New Core IDs are UUIDs of this length.
-  const previewId = (key) => (typeof key === 'symbol' ? NEW_ID : key);
-  serviceActions.forEach((entry) =>
-    configJSON(servicePayload(entry, project?.id ?? NEW_ID, previewId)),
-  );
-  groups.forEach((entry) => configJSON(workspacePayload(entry, previewId)));
-  return { project, services: serviceActions, workspaces: groups, pages: links };
-}
-
-function servicePayload(entry, projectId, idFor) {
-  return {
-    definition: {
-      ...entry.definition,
-      ...identity(entry.existing),
-      project_id: projectId,
-      dependencies: entry.dependencies.map(idFor),
-    },
-  };
-}
-
-function workspacePayload({ input, existing, keys }, idFor) {
-  return {
-    ...identity(existing),
-    name: input.name,
-    description: input.description,
-    service_ids: keys.map(idFor),
-  };
-}
-
-function configJSON(payload) {
-  const json = JSON.stringify(payload);
-  requireValue(Buffer.byteLength(json) <= MAX_CONFIG_BYTES, '服务或启动方案配置超过 128 KiB');
-  return json;
-}
-
 function parseOptions(args) {
   const options = { mode: 'dry-run' };
   const seen = new Set();
   const valueOptions = new Map([
+    ['--sync', 'sync'],
+    ['--inspect-projects', 'inspectProjects'],
+    ['--scan', 'scan'],
+    ['--offset', 'offset'],
+    ['--limit', 'limit'],
+    ['--batch', 'batch'],
+    ['--batch-id', 'batchId'],
     ['--plan', 'plan'],
+    ['--plan-id', 'planId'],
+    ['--inspect', 'inspect'],
     ['--cli', 'cli'],
     ['--data-dir', 'dataDir'],
   ]);
@@ -716,6 +565,10 @@ function parseOptions(args) {
     const flag = args[i];
     requireValue(!seen.has(flag), '选项不能重复，请查看 --help');
     seen.add(flag);
+    if (flag === '--desktop') {
+      options.desktop = true;
+      continue;
+    }
     if (flag === '--apply' || flag === '--dry-run') {
       options.mode = flag.slice(2);
       continue;
@@ -730,7 +583,65 @@ function parseOptions(args) {
     !(seen.has('--apply') && seen.has('--dry-run')),
     '--apply 和 --dry-run 只能指定一个',
   );
-  requireValue(options.plan, '请用 --plan 指定文件或 -');
+  requireValue(
+    options.scan || (!options.offset && !options.limit),
+    '--offset 和 --limit 仅用于 --scan',
+  );
+  requireValue(!options.desktop || options.batch, '--desktop 仅用于批量预览');
+  if (options.sync || options.inspectProjects) {
+    const mode = options.sync ? 'sync' : 'inspect-projects';
+    requireValue(
+      [...seen].every((k) => ['--' + mode, '--cli', '--data-dir'].includes(k)),
+      '同步操作不能与其他选项混用',
+    );
+    options.mode = mode;
+  } else if (options.scan) {
+    requireValue(
+      !options.plan &&
+        !options.batch &&
+        !options.inspect &&
+        !options.planId &&
+        !options.batchId &&
+        !seen.has('--dry-run') &&
+        !seen.has('--apply'),
+      '--scan 必须单独使用',
+    );
+    requireValue(!options.offset || options.limit, '--offset 需要同时指定 --limit');
+    if (options.limit) {
+      options.limit = integer(Number(options.limit), '--limit', 1, 20);
+      options.offset = integer(Number(options.offset ?? 0), '--offset', 0, Number.MAX_SAFE_INTEGER);
+    }
+    options.mode = 'scan';
+  } else if (options.batchId) {
+    requireValue(
+      options.mode === 'apply' &&
+        !options.inspect &&
+        !options.plan &&
+        !options.batch &&
+        !options.planId,
+      '批量保存只接受 --apply --batch-id <batch_id>',
+    );
+    options.mode = 'batch-apply';
+  } else if (options.batch) {
+    requireValue(
+      options.mode === 'dry-run' && !options.inspect && !options.plan && !options.planId,
+      '--batch 仅用于批量预览，不能与写入或单项目选项混用',
+    );
+    options.mode = 'batch-preview';
+  } else if (options.inspect) {
+    requireValue(
+      !options.plan && !options.planId && !seen.has('--dry-run') && !seen.has('--apply'),
+      '--inspect 必须单独使用',
+    );
+    options.mode = 'inspect';
+  } else if (options.mode === 'apply') {
+    requireValue(
+      options.planId && !options.plan,
+      '请先预览，确认后仅传 --apply --plan-id <plan_id>',
+    );
+  } else {
+    requireValue(options.plan && !options.planId, '请用 --plan 指定文件或 -');
+  }
   requireValue(!options.dataDir || path.isAbsolute(options.dataDir), '--data-dir 必须是绝对路径');
   return options;
 }
@@ -817,7 +728,7 @@ function locateCLI(explicit) {
 }
 
 function caller(cli, dataDir) {
-  return (args, { write = false } = {}) => {
+  return (args, { write = false, input } = {}) => {
     const flags = dataDir ? ['--data-dir', dataDir, '--json'] : ['--json'];
     if (write) flags.push('--yes');
     const command = args.slice(0, args[1] === 'page' ? 3 : 2).join(' ');
@@ -825,10 +736,24 @@ function caller(cli, dataDir) {
     try {
       stdout = execFileSync(cli, [...flags, ...args], {
         encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
+        input,
+        stdio: ['pipe', 'pipe', 'pipe'],
         maxBuffer: 16 * 1024 * 1024,
       });
     } catch (error) {
+      if (write && error.stdout) {
+        let report;
+        try {
+          report = JSON.parse(error.stdout);
+        } catch {}
+        if (
+          ['apply', 'batch-apply'].includes(report?.mode) &&
+          ['partial', 'failed'].includes(report.status)
+        ) {
+          process.exitCode = 1;
+          return report;
+        }
+      }
       // The CLI may print the full input preview to stderr before failing.
       const diagnostic = error.stderr
         ?.trim()
@@ -848,7 +773,7 @@ function caller(cli, dataDir) {
   };
 }
 
-function readPlan(file) {
+function readJson(file) {
   const source = readFileSync(file === '-' ? 0 : file, 'utf8');
   let parsed;
   try {
@@ -856,224 +781,188 @@ function readPlan(file) {
   } catch {
     throw new Error('登记清单不是有效 JSON');
   }
-  return validatePlan(parsed);
+  return parsed;
 }
 
-function readState(call, projectPath) {
-  const project = call(['project', 'list']).find((record) => record.canonical_path === projectPath);
-  const services = call(['service', 'list']);
-  return {
-    project,
-    definitions: services.map(({ definition }) => definition),
-    workspaces: call(['workspace', 'list']),
-    pages: project ? call(['project', 'page', 'list', project.id]) : [],
-  };
-}
-
-function warningsFor(actions) {
-  return actions.services
-    .filter(({ pending }) => pending.length)
-    .map(({ definition, pending }) => ({
-      service: definition.name,
-      secret_keys: pending,
-      message: '这些键尚无可复用的 Keychain 值，请在 DevNook GUI 编辑服务并填写后再启动。',
-    }));
-}
-
-function expectedPorts(definition, detectedPort = null) {
-  return [
-    ...new Set([...definition.expected_ports, ...(detectedPort === null ? [] : [detectedPort])]),
-  ].sort((a, b) => a - b);
-}
-
-function action(existing, target) {
-  return {
-    action: existing ? 'update' : 'create',
-    id: existing?.id ?? null,
-    ...(existing?.revision === undefined ? {} : { revision: existing.revision }),
-    ...(existing ? { created_at: existing.created_at } : {}),
-    ...target,
-  };
-}
-
-function dryRun(cli, plan, actions, warnings) {
-  const { project } = plan;
-  const existing = actions.project;
-  return {
-    mode: 'dry-run',
-    cli,
-    plan_summary: {
-      project: {
-        path: project.path,
-        name: project.name ?? existing?.name ?? (path.basename(project.path) || project.path),
-        category: project.category ?? existing?.category ?? '',
-        project_type: project.project_type ?? existing?.project_type ?? 'UNKNOWN',
-        frameworks: project.frameworks?.length ? project.frameworks : (existing?.frameworks ?? []),
-      },
-      services: actions.services.map(({ definition, detectedPort, pending }) => {
-        const { id, environment, ...service } = definition;
-        return {
-          ...service,
-          expected_ports: expectedPorts(service, detectedPort),
-          environment_keys: Object.keys(environment).sort(),
-          secret_keys: [...service.secret_keys, ...pending].sort(),
-        };
-      }),
-      workspaces: plan.workspaces.map(({ id, ...workspace }) => workspace),
-      pages: plan.pages.map(({ id, ...page }) => page),
-    },
-    actions: {
-      project: action(actions.project, { path: plan.project.path }),
-      services: actions.services.map(({ definition, existing }) =>
-        action(existing, { name: definition.name }),
-      ),
-      workspaces: actions.workspaces.map(({ input, existing }) =>
-        action(existing, { name: input.name }),
-      ),
-      pages: actions.pages.map(({ target, existing }) =>
-        action(existing, {
-          name: target.name,
-          kind: target.kind,
-          relative_path: target.relative_path,
-          ...(target.service === undefined ? {} : { service: target.service }),
-        }),
-      ),
-    },
-    warnings,
-  };
-}
-
-function registerProject(call, project) {
-  const args = ['project', 'register', project.path];
-  for (const [key, flag] of [
-    ['name', 'name'],
-    ['category', 'category'],
-    ['project_type', 'type'],
-  ]) {
-    if (project[key]) args.push(`--${flag}=${project[key]}`);
-  }
-  for (const framework of project.frameworks ?? []) args.push(`--framework=${framework}`);
-  return call(args, { write: true });
-}
-
-function saveConfig(call, temp, kind, payload) {
-  const file = path.join(temp, `${kind}.json`);
-  try {
-    writeFileSync(file, configJSON(payload), { mode: 0o600, flag: 'wx' });
-    return call([kind, 'save', file], { write: true });
-  } finally {
-    rmSync(file, { force: true });
-  }
-}
-
-function savePage(call, projectId, { target, existing }, idFor) {
-  const args = [
-    'project',
-    'page',
-    'save',
-    projectId,
-    `--name=${target.name}`,
-    `--description=${target.description}`,
-  ];
-  if (existing) args.push(`--id=${existing.id}`);
-  if (target.kind === 'LOCAL_HTML') {
-    args.push(`--file=${target.relative_path}`);
-  } else {
-    args.push(`--service=${idFor(target.service_id)}`, `--path=${target.relative_path}`);
-  }
-  const project = call(args, { write: true });
-  const page = existing
-    ? project.pages.find(({ id }) => id === existing.id)
-    : project.pages.find((page) =>
-        samePage(page, {
-          ...target,
-          service_id: target.service_id === null ? null : idFor(target.service_id),
-        }),
+function scan(call, options) {
+  const root = directory(options.scan, '扫描根目录', true);
+  requireValue(path.resolve(options.scan) === root, '扫描根目录不能包含符号链接');
+  const result = call(['registration', 'scan', '--root', root]);
+  requireValue(
+    result?.mode === 'scan' && result.root === root && Array.isArray(result.candidates),
+    '目录扫描结果无效',
+  );
+  if (!options.limit) return result;
+  const from = options.offset;
+  const page = result.candidates.slice(from, from + options.limit);
+  const candidates = page.map((candidate) => {
+    try {
+      requireValue(
+        inside(root, candidate.path) &&
+          directory(candidate.path, '项目路径', true) === candidate.path,
+        '项目目录已改变',
       );
-  requireValue(page, 'Core 保存后未返回对应的快捷页面');
-  return page;
-}
-
-function readBack(saved, records, label, matches) {
-  return saved.map((item) => {
-    const record = records.find(({ id }) => id === item.id);
-    requireValue(
-      record && matches(record, item),
-      `${label}回读不一致，可能有其他操作同时修改，请刷新核对`,
-    );
-    return record;
+      const inspect = call(['project', 'inspect', '--path', candidate.path]);
+      requireValue(
+        inspect?.mode === 'inspect' && inspect.path === candidate.path,
+        '项目盘点结果不匹配',
+      );
+      return { ...candidate, inspect };
+    } catch (error) {
+      return { ...candidate, error: error.message };
+    }
   });
+  const next = from + candidates.length;
+  return {
+    ...result,
+    candidates,
+    offset: from,
+    next_offset: next < result.candidates.length ? next : null,
+  };
 }
 
-function applyPlan(call, plan, actions, warnings) {
-  let temp;
-  if (actions.services.length || actions.workspaces.length) {
-    const base = realpathSync(tmpdir());
-    requireValue(
-      !inside(plan.project.path, base),
-      '系统临时目录位于目标项目内，请把 TMPDIR 指到项目外',
-    );
-    temp = mkdtempSync(path.join(base, 'devnook-register-'));
+function previewBatch(call, file, desktop) {
+  const batch = fields(readJson(file), '批量清单', ['root', 'plans']);
+  const root = string(batch.root, 'root', { required: true });
+  requireValue(
+    path.isAbsolute(root) && directory(root, 'root', true) === root,
+    'root 必须使用扫描返回的绝对路径',
+  );
+  const errors = new Map();
+  const plans = array(batch.plans, 'plans', 512).map((plan, i) => {
+    let verifiedPath;
+    try {
+      const project = string(plan?.project?.path, 'project.path', { required: true });
+      requireValue(
+        path.isAbsolute(project) && inside(root, project) && path.resolve(project) === project,
+        '项目路径必须位于指定目录内',
+      );
+      requireValue(
+        directory(project, 'project.path', true) === project,
+        '项目目录不能包含符号链接',
+      );
+      verifiedPath = project;
+      validatePlan(plan);
+      return plan;
+    } catch (error) {
+      // Do not forward invalid manifests or secrets. Keep the original index for the report.
+      errors.set(i, error.message);
+      // Give the desktop only a checked path and an explicit non-writable marker.
+      return desktop && verifiedPath ? { project: { path: verifiedPath }, rejected: true } : null;
+    }
+  });
+  const result = call(
+    ['registration', 'preview', '--batch', ...(desktop ? ['--desktop'] : []), '--file', '-'],
+    {
+      input: JSON.stringify({ root, plans }),
+    },
+  );
+  requireValue(
+    result?.mode === 'batch-preview' &&
+      result.root === root &&
+      result.results?.length === plans.length &&
+      (desktop
+        ? result.desktop === true && !result.batch_id
+        : Boolean(result.summary?.ready) === Boolean(result.batch_id)),
+    '批量预览响应不完整，请重新盘点',
+  );
+  // A locally rejected candidate is blocked, not an additional omission.
+  const excluded = new Set(result.excluded);
+  for (const [i, message] of errors) {
+    requireValue(result.results[i]?.status === 'blocked', '无效项目未被排除，请勿保存');
+    result.results[i].error = message;
+    const path = batch.plans[i]?.project?.path;
+    if (excluded.delete(path)) result.results[i].path = path;
   }
-  try {
-    const project = registerProject(call, plan.project);
-    const assigned = new Map();
-    const idFor = (key) => {
-      const id = typeof key === 'symbol' ? assigned.get(key) : key;
-      requireValue(id, '依赖服务尚未保存');
-      return id;
-    };
-    const services = actions.services.map((entry) => {
-      const saved = saveConfig(call, temp, 'service', servicePayload(entry, project.id, idFor));
-      assigned.set(entry.key, saved.id);
-      return saved;
+  result.excluded = [...excluded];
+  result.summary.excluded = excluded.size;
+  return result;
+}
+
+function syncPaths(value) {
+  const paths = array(value, 'paths', 512);
+  requireValue(paths.length > 0, '请指定项目目录');
+  for (const item of paths) {
+    const dir = string(item, '项目路径', { required: true });
+    requireValue(
+      path.isAbsolute(dir) &&
+        path.resolve(dir) === dir &&
+        !dir
+          .split(path.sep)
+          .some(
+            (part) => part.startsWith('.env') || ['.git', 'node_modules', '.venv'].includes(part),
+          ),
+      '请提供项目的真实绝对路径',
+    );
+  }
+  return unique(paths, '项目路径');
+}
+
+function inspectProjects(call, file) {
+  const paths = syncPaths(readJson(file));
+  const known = new Set(call(['project', 'list']).map((p) => p.canonical_path));
+  const results = paths.map((dir) => {
+    try {
+      requireValue(known.has(dir), '此目录未登记，请单独接入');
+      requireValue(directory(dir, '项目路径', true) === dir, '目录已变更或包含符号链接');
+      const result = call(['project', 'inspect', '--path', dir]);
+      requireValue(
+        result?.mode === 'inspect' && result.path === dir && result.project,
+        '项目盘点结果不匹配',
+      );
+      return result;
+    } catch (error) {
+      return { path: dir, error: error.message };
+    }
+  });
+  return { mode: 'inspect-projects', paths, results };
+}
+
+function syncProjects(call, file) {
+  const input = fields(readJson(file), '同步清单', ['paths', 'plans']);
+  const paths = syncPaths(input.paths);
+  const scope = new Set(paths);
+  const plans = array(input.plans, 'plans', 512).map((item) => {
+    const {
+      project,
+      services,
+      review = [],
+    } = fields(item, '项目清单', ['project', 'services', 'review']);
+    const { path: dir } = fields(project, '同步项目', ['path']);
+    requireValue(scope.delete(dir), '项目未选中或重复提交');
+    for (const label of array(review, 'review', 512))
+      string(label, '待确认服务名', { required: true, max: 160 });
+    const checked = array(services, 'services', 512).map((raw) => {
+      try {
+        const allowed = ['executable', 'args', 'working_directory', 'expected_ports', 'readiness'];
+        const update = raw?.id != null;
+        const { revision, ...service } = fields(raw, '同步服务', [
+          ...allowed,
+          ...(update ? ['id', 'revision'] : ['name', 'runtime_type']),
+        ]);
+        if (update) string(revision, '服务版本', { required: true });
+        requireValue(directory(dir, '项目路径', true) === dir, '目录已变更');
+        validatePlan({ project, services: [service] });
+        return raw;
+      } catch {
+        // A rejected row stays visible but never forwards credentials or a writable patch.
+        return null;
+      }
     });
-    const workspaces = actions.workspaces.map((entry) =>
-      saveConfig(call, temp, 'workspace', workspacePayload(entry, idFor)),
-    );
-    const pages = actions.pages.map((entry) => savePage(call, project.id, entry, idFor));
-    const state = readState(call, plan.project.path);
-    const current = state.project;
-    requireValue(
-      current?.id === project.id &&
-        ['name', 'category', 'project_type'].every((key) => current[key] === project[key]) &&
-        JSON.stringify(current.frameworks) === JSON.stringify(project.frameworks),
-      '项目档案回读不一致，请刷新核对',
-    );
-    const sameRevision = (record, saved) => record.revision === saved.revision;
-    return {
-      mode: 'apply',
-      project: {
-        id: current.id,
-        name: current.name,
-        path: current.canonical_path,
-        category: current.category,
-        project_type: current.project_type,
-        frameworks: current.frameworks,
-      },
-      services: readBack(services, state.definitions, '服务', sameRevision).map((service) => ({
-        ...identity(service),
-        name: service.name,
-        dependencies: service.dependencies,
-        expected_ports: service.expected_ports,
-      })),
-      workspaces: readBack(workspaces, state.workspaces, '启动方案', sameRevision),
-      pages: readBack(
-        pages,
-        state.pages,
-        '快捷页面',
-        (record, saved) =>
-          samePage(record, saved) &&
-          record.name === saved.name &&
-          record.description === saved.description,
-      ),
-      warnings,
-    };
-  } catch (error) {
-    throw new Error(`${error.message}。已成功的登记可能已保存，请先重新预览当前状态再重试。`);
-  } finally {
-    if (temp) rmdirSync(temp);
-  }
+    return { project, services: checked, review };
+  });
+  const result = call(['registration', 'preview', '--sync', '--file', '-'], {
+    input: JSON.stringify({ paths, plans }),
+  });
+  requireValue(
+    result?.mode === 'sync' &&
+      result.desktop === true &&
+      !result.batch_id &&
+      Array.isArray(result.results) &&
+      JSON.stringify(result.paths) === JSON.stringify(paths),
+    '同步预览不匹配，请重新盘点',
+  );
+  return result;
 }
 
 function main(args) {
@@ -1082,18 +971,47 @@ function main(args) {
     return;
   }
   const options = parseOptions(args);
-  const plan = readPlan(options.plan);
+  let input;
+  if (options.plan) {
+    const plan = readJson(options.plan);
+    validatePlan(plan);
+    input = JSON.stringify(plan);
+  }
   const cli = locateCLI(options.cli);
   const call = caller(cli, options.dataDir);
-  call(['status']);
-  const state = readState(call, plan.project.path);
-  const actions = buildActions(plan, state);
-  const warnings = warningsFor(actions);
-  const result =
-    options.mode === 'apply'
-      ? applyPlan(call, plan, actions, warnings)
-      : dryRun(cli, plan, actions, warnings);
-  console.log(JSON.stringify(result, null, 2));
+  let result;
+  switch (options.mode) {
+    case 'inspect-projects':
+      result = inspectProjects(call, options.inspectProjects);
+      break;
+    case 'sync':
+      result = syncProjects(call, options.sync);
+      break;
+    case 'scan':
+      result = scan(call, options);
+      break;
+    case 'batch-preview':
+      result = previewBatch(call, options.batch, options.desktop);
+      break;
+    case 'batch-apply':
+      result = call(['registration', 'batch-apply', '--batch-id', options.batchId], {
+        write: true,
+      });
+      break;
+    case 'inspect':
+      result = call(['project', 'inspect', '--path', options.inspect]);
+      break;
+    case 'apply':
+      result = call(['registration', 'apply', '--plan-id', options.planId], { write: true });
+      break;
+    default:
+      result = call(['registration', 'preview', '--file', '-'], { input });
+  }
+  requireValue(
+    result?.mode === options.mode && (options.mode !== 'dry-run' || result.plan_id),
+    '请更新 DevNook CLI 与后台 Core 后重新预览',
+  );
+  console.log(JSON.stringify({ ...result, cli }, null, 2));
 }
 
 if (

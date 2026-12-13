@@ -83,6 +83,59 @@ pub struct WorkspacePreview {
     pub issued_at: u64,
     pub expires_in_seconds: u64,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreEntry {
+    pub service_id: String,
+    pub run_id: String,
+    pub selected: bool,
+}
+
+fn check_restore_ports(plan: &[ServiceView]) -> Result<(), String> {
+    let mut reserved = HashSet::new();
+    for view in plan {
+        if view
+            .current_run
+            .as_ref()
+            .is_some_and(|r| r.state == ServiceState::Ready)
+        {
+            continue;
+        }
+        for &port in &view.definition.expected_ports {
+            if !reserved.insert(port) {
+                return Err(format!("多个待恢复服务使用端口 {port}，请检查配置。"));
+            }
+        }
+    }
+    if !reserved.is_empty() {
+        if let Some(port) = crate::process::list_ports()?
+            .iter()
+            .find(|p| reserved.contains(&p.port))
+        {
+            return Err(format!(
+                "端口 {} 被 PID {}（{}）占用，未启动服务",
+                port.port, port.pid, port.name
+            ));
+        }
+    }
+    Ok(())
+}
+
+// If a reusable dependency disappears it must not turn into an unreviewed launch.
+fn check_restore_instance(view: &ServiceView, current: Option<&ServiceRun>) -> Result<(), String> {
+    let expected = view.current_run.as_ref().filter(|r| r.state.active());
+    let active = current.filter(|r| r.state.active());
+    if expected.map(|r| &r.id) != active.map(|r| &r.id)
+        || active.is_some_and(|r| {
+            r.state != ServiceState::Ready
+                || r.stop_requested
+                || r.revision != view.definition.revision
+        })
+    {
+        return Err("服务配置或运行已改变，请重新预览".into());
+    }
+    Ok(())
+}
+
 fn rows<T: DeserializeOwned>(db: &Connection, sql: &str, id: &str) -> Result<Vec<T>, String> {
     let mut stmt = db.prepare(sql).map_err(|e| e.to_string())?;
     let values = stmt
@@ -328,6 +381,90 @@ impl Core {
             issued_at: now(),
             expires_in_seconds: 60,
         };
+        self.remember_preview(preview)
+    }
+    // A restore is an ephemeral plan. Only references cross the GUI boundary.
+    // Never accept commands, environment, or a client-provided launch order.
+    pub fn prepare_session_restore(
+        &self,
+        entries: Vec<RestoreEntry>,
+    ) -> Result<WorkspacePreview, String> {
+        let roots: Vec<_> = entries
+            .iter()
+            .filter(|e| e.selected)
+            .map(|e| e.service_id.clone())
+            .collect();
+        let saved: HashMap<_, _> = entries.iter().map(|e| (&e.service_id, &e.run_id)).collect();
+        if roots.is_empty() || entries.len() > 128 || saved.len() != entries.len() {
+            return Err("请在同一现场中选择服务，最多支持 128 项。".into());
+        }
+        let views = self.services()?;
+        let definitions: Vec<_> = views.iter().map(|v| v.definition.clone()).collect();
+        let order = ordered(&roots, &definitions)?;
+        let mut plan = Vec::new();
+        let mut reused = Vec::new();
+        for id in order {
+            self.ensure_service_available(&id)?;
+            let view = views
+                .iter()
+                .find(|v| v.definition.id == id)
+                .ok_or("服务已归档")?;
+            let definition = &view.definition;
+            let live = view.current_run.as_ref().filter(|r| r.state.active());
+            if let Some(run) = live {
+                if run.state != ServiceState::Ready
+                    || run.revision != definition.revision
+                    || run.stop_requested
+                {
+                    return Err(format!(
+                        "{} 的运行状态待确认，请稍后重试。",
+                        definition.name
+                    ));
+                }
+                reused.push(id.clone());
+            }
+            if live.is_none() || roots.contains(&id) {
+                let historical = saved.get(&id).ok_or_else(|| {
+                    format!("{} 不在现场中，请先单独启动该依赖。", definition.name)
+                })?;
+                let run = services::run(&*self.db.lock().map_err(|_| "数据库锁异常")?, historical)?;
+                if run.service_id != id
+                    || run.project_id != definition.project_id
+                    || run.revision != definition.revision
+                    || run.launch_source != "DEVNOOK"
+                    || run.ready_at.is_none()
+                {
+                    return Err(format!(
+                        "{} 的配置或运行记录已改变，请单独核对。",
+                        definition.name
+                    ));
+                }
+            }
+            plan.push(view.clone());
+        }
+        if reused.len() == plan.len() {
+            return Err("所选服务均已就绪，无需恢复。".into());
+        }
+        check_restore_ports(&plan)?;
+        let workspace = WorkspaceGroup {
+            id: format!("restore:{}", Uuid::new_v4()),
+            service_ids: roots,
+            revision: Uuid::new_v4().to_string(),
+            ..Default::default()
+        };
+        self.remember_preview(WorkspacePreview {
+            token: Uuid::new_v4().to_string(),
+            action: "restore".into(),
+            workspace,
+            plan,
+            previous_run_id: None,
+            owned_run_ids: vec![],
+            reused_service_ids: reused,
+            issued_at: now(),
+            expires_in_seconds: 60,
+        })
+    }
+    fn remember_preview(&self, preview: WorkspacePreview) -> Result<WorkspacePreview, String> {
         let mut pending = self
             .workspace_confirmations
             .lock()
@@ -351,11 +488,15 @@ impl Core {
         if now().saturating_sub(preview.issued_at) > 60 {
             return Err("工作区确认已过期".into());
         }
-        let current = self
-            .workspaces()?
-            .into_iter()
-            .find(|w| w.id == preview.workspace.id)
-            .ok_or("工作区不存在")?;
+        let restoring = preview.action == "restore";
+        let current = if restoring {
+            preview.workspace.clone()
+        } else {
+            self.workspaces()?
+                .into_iter()
+                .find(|w| w.id == preview.workspace.id)
+                .ok_or("工作区不存在")?
+        };
         if current.revision != preview.workspace.revision {
             return Err("工作区配置已改变".into());
         }
@@ -363,18 +504,24 @@ impl Core {
         if previous.as_ref().map(|r| &r.id) != preview.previous_run_id.as_ref() {
             return Err("工作区运行已改变，请重新预览".into());
         }
+        let views = self.services()?;
         for planned in &preview.plan {
-            let current = self
-                .services()?
-                .into_iter()
+            let current = views
+                .iter()
                 .find(|s| s.definition.id == planned.definition.id)
                 .ok_or("服务已归档")?;
+            if restoring {
+                check_restore_instance(planned, current.current_run.as_ref())?;
+            }
             if current.definition.revision != planned.definition.revision
                 || current.current_run.as_ref().map(|r| &r.id)
                     != planned.current_run.as_ref().map(|r| &r.id)
             {
                 return Err("服务配置或运行已改变，请重新预览".into());
             }
+        }
+        if restoring {
+            check_restore_ports(&preview.plan)?;
         }
         if preview.action == "stop" {
             let mut run = previous.ok_or("运行记录不存在")?;
@@ -413,7 +560,7 @@ impl Core {
         save_run(&*self.db.lock().map_err(|_| "数据库锁异常")?, &run)?;
         let core = self.clone();
         let result = run.clone();
-        std::thread::spawn(move || core.launch_workspace(run));
+        std::thread::spawn(move || core.launch_workspace(run, restoring));
         Ok(result)
     }
     fn cancelled(&self, run: &WorkspaceRun) -> Result<bool, String> {
@@ -434,7 +581,7 @@ impl Core {
         run.cancel_requested |= self.cancelled(run)?;
         save_run(&*self.db.lock().map_err(|_| "数据库锁异常")?, run)
     }
-    fn launch_workspace(self: Arc<Self>, mut run: WorkspaceRun) {
+    fn launch_workspace(self: Arc<Self>, mut run: WorkspaceRun, restoring: bool) {
         let result = (|| -> Result<(), String> {
             let mut ready_runs = Vec::with_capacity(run.plan.len());
             for view in run.plan.clone() {
@@ -454,6 +601,9 @@ impl Core {
                         .service_history(&view.definition.id)?
                         .into_iter()
                         .next();
+                    if restoring {
+                        check_restore_instance(&view, current.as_ref())?;
+                    }
                     if let Some(active) = current.filter(|r| r.state.active()) {
                         run.reused_service_ids.push(view.definition.id.clone());
                         active

@@ -2,6 +2,7 @@ import { t } from './i18n';
 import type {
   PortBinding,
   Project,
+  ServiceActionPreview,
   ServiceDefinition,
   ServiceDraft,
   ServiceState,
@@ -14,6 +15,9 @@ export interface ServiceIdentity {
   title: string;
   qualifier: string;
 }
+
+export const needsAttention = (state?: ServiceState) =>
+  !!state && ['BLOCKED', 'CRASHED', 'UNKNOWN'].includes(state);
 
 export const serviceIsActive = (state?: ServiceState) =>
   !!state && ['STARTING', 'RUNNING', 'READY', 'STOPPING', 'UNKNOWN'].includes(state);
@@ -35,8 +39,93 @@ const serviceLabels: Record<ServiceState, string> = {
   CRASHED: '运行失败',
   UNKNOWN: '身份待核验',
 };
-export const serviceStateLabel = (state?: ServiceState) =>
-  t(state ? serviceLabels[state] : '未启动');
+const compactLabels: Partial<Record<ServiceState, string>> = {
+  STARTING: '启动中',
+  STOPPING: '停止中',
+  RUNNING: '未就绪',
+  UNKNOWN: '待核验',
+  BLOCKED: '已阻断',
+  CRASHED: '失败',
+};
+export function serviceStateLabel(state?: ServiceState, compact = false) {
+  if (!state) return t('未启动');
+  return t((compact && compactLabels[state]) || serviceLabels[state]);
+}
+
+const checkLabels = {
+  PROCESS: '进程检查',
+  PORT: '端口检查',
+  HTTP: 'HTTP 检查',
+  LOG_PHRASE: '日志检查',
+};
+
+export function runFeedback({ definition, current_run: run }: ServiceView) {
+  if (!run || run.project_id !== definition.project_id || run.service_id !== definition.id)
+    return null;
+  // The current configuration may have been edited since this run started.
+  const check =
+    run.revision && run.revision === definition.revision
+      ? t(checkLabels[definition.readiness.kind])
+      : t('就绪检查');
+  const started = run.started_at;
+  const ended = run.stopped_at;
+  const exit = run.exit_code != null ? t('退出码 {{0}}', [run.exit_code]) : '';
+  switch (run.state) {
+    case 'STARTING':
+      return { label: t('已提交启动'), at: started, event: t('启动时间') };
+    case 'RUNNING':
+      return run.ready_at
+        ? { label: t('此前已就绪，当前未通过检查'), at: run.ready_at, event: t('首次就绪') }
+        : { label: t('等待{{0}}通过', [check]), at: started, event: t('启动时间') };
+    case 'READY':
+      return { label: t('{{0}}通过', [check]), at: run.ready_at, event: t('首次就绪') };
+    case 'STOPPING':
+      return {
+        label: t('等待进程退出'),
+        at: run.stop_requested_at_ms ? Math.floor(run.stop_requested_at_ms / 1000) : null,
+        event: t('请求停止'),
+      };
+    case 'STOPPED':
+    case 'CRASHED':
+      return { label: exit || t('运行结束'), at: ended, event: t('结束时间') };
+    case 'BLOCKED':
+      return { label: t('启动请求被阻断'), at: ended, event: t('阻断时间') };
+    case 'UNKNOWN':
+      return { label: t('身份未确认，暂不可启停'), at: null, event: '' };
+  }
+}
+
+export type RunNotice = {
+  runId: string;
+  serviceId: string;
+  projectId: string;
+  name: string;
+  state: ServiceState | null;
+};
+
+// A later instance of this service cannot complete an earlier action.
+export function reconcileRunNotice(
+  notice: RunNotice | null,
+  services: ServiceView[] | null,
+): RunNotice | null {
+  if (!notice) return null;
+  if (!services) return notice.state === null ? notice : { ...notice, state: null };
+  const view = services.find(
+    ({ definition }) =>
+      definition.id === notice.serviceId && definition.project_id === notice.projectId,
+  );
+  const run = view?.current_run;
+  if (
+    !view ||
+    !run ||
+    run.id !== notice.runId ||
+    run.service_id !== notice.serviceId ||
+    run.project_id !== notice.projectId
+  )
+    return null;
+  if (notice.state === run.state && notice.name === view.definition.name) return notice;
+  return { ...notice, name: view.definition.name, state: run.state };
+}
 
 function pnpmFilteredLaunch(definition: ServiceDefinition) {
   if (definition.shell_mode || definition.executable?.split('/').pop() !== 'pnpm') return;
@@ -205,7 +294,7 @@ export function serviceFailureRepairPrompt({
         '请先只读检查项目文件（如 package.json、pyproject.toml、Makefile、README 等）和上述日志，判断启动命令或工作目录问题；不要读取 .env，不要直接执行项目脚本或自动启动服务。',
       ),
       t(
-        '确认正确配置后，请复用上面的 service_id（{{0}}）通过 devnook-register（先 --dry-run 预览，经我确认后再 --apply）更新该已有服务配置，不要重复创建新服务。',
+        '确认正确配置后，请复用上面的 service_id（{{0}}）通过 devnook-register（先 --inspect 核对，再 --dry-run 预览，由我在 DevNook 桌面确认保存，不要执行 --apply --plan-id）更新该已有服务配置，不要重复创建新服务。',
         [definition.id],
       ),
       t(
@@ -254,7 +343,9 @@ export function projectServiceDiscoveryPrompt({
     t(
       '重点补全自动扫描遗漏的服务（例如子目录中的 Python/Go/Java 后端模块或自定义启动脚本），已有服务若配置正确请保持不变，避免创建重复条目；如果前后端需要联动启动，也可顺带建议一个启动方案。',
     ),
-    t('请先通过 devnook-register --dry-run 展示登记预览，经我确认后再 --apply 保存到 DevNook。'),
+    t(
+      '请用 devnook-register 的 --inspect 核对现有配置和启动建议，用 --dry-run 展示差异与依据，由我在 DevNook 桌面确认保存，不要执行 --apply --plan-id。',
+    ),
     t(
       '若尚未安装 devnook-register，可直接列出每个遗漏服务的名称、工作目录、启动命令和预期端口，方便我在 DevNook 中手动添加。',
     ),
@@ -379,20 +470,27 @@ export function formatLogTimestamp(line: string): string {
   return `[${hh}:${mm}:${ss}]${match[2]}`;
 }
 
-export type LogStream = 'stdout' | 'stderr' | 'system';
-export type LogStreamFilter = 'ALL' | 'STDERR' | 'SYSTEM';
+export type LogStream = 'stdout' | 'stderr' | 'system' | 'unmarked';
+export type LogStreamFilter = 'ALL' | 'STDOUT' | 'STDERR' | 'SYSTEM';
+
+// Only split a recognized runner prefix. Keep every character of the formatted line.
+export function logColumns(formatted: string) {
+  const prefix = formatted.match(/^(\[\d{2}:\d{2}:\d{2}\] )(\[(?:stdout|stderr|system)\] ?)/);
+  if (!prefix) return null;
+  return { time: prefix[1], source: prefix[2], message: formatted.slice(prefix[0].length) };
+}
 
 export function classifyLogStream(line: string): LogStream {
   const tagged = line.match(/^\[[^\]]+\]\s+\[(stdout|stderr|system)\]/);
   if (tagged) return tagged[1] as LogStream;
   if (line.includes('[stderr]')) return 'stderr';
   if (line.includes('[system]')) return 'system';
-  return 'stdout';
+  return line.startsWith('[stdout]') ? 'stdout' : 'unmarked';
 }
 
 export function filterLogLines(lines: string[], stream: LogStreamFilter): string[] {
   if (stream === 'ALL') return lines;
-  const wanted = stream === 'STDERR' ? 'stderr' : 'system';
+  const wanted = stream.toLowerCase();
   return lines.filter((line) => classifyLogStream(line) === wanted);
 }
 
@@ -524,4 +622,78 @@ export function duplicateServiceDefinition(
     created_at: 0,
     updated_at: 0,
   };
+}
+
+// The Core binds a token to the instance it sees during preparation. That
+// instance may already differ from the one the user selected in the UI.
+export function matchesRestartTarget(target: ServiceView, preview: ServiceActionPreview) {
+  const { definition, current_run } = target;
+  const { service, run } = preview;
+  return (
+    !!run &&
+    preview.action === 'restart' &&
+    service.id === definition.id &&
+    service.project_id === definition.project_id &&
+    run.service_id === service.id &&
+    run.project_id === service.project_id &&
+    run.id === current_run?.id &&
+    serviceIsActive(run.state) &&
+    run.state !== 'UNKNOWN'
+  );
+}
+
+// A later launch of the same definition must not complete an older plan.
+export function workspaceProgress(run: WorkspaceRun, services: ServiceView[]) {
+  const live = new Map(services.map((s) => [s.definition.id, s.current_run]));
+  const states = run.plan.map((saved) => {
+    const d = saved.definition;
+    const instance = live.get(d.id);
+    if (!instance || instance.service_id !== d.id || instance.project_id !== d.project_id)
+      return null;
+    const owned = instance.workspace_run_id === run.id;
+    const reused = run.reused_service_ids.includes(d.id) && saved.current_run?.id === instance.id;
+    return owned || reused ? instance.state : null;
+  });
+  const ready = states.filter((state) => state === 'READY').length;
+  const waiting = states.findIndex((state) => state !== 'READY');
+  return { ready, total: states.length, states, waiting: run.plan[waiting]?.definition.name };
+}
+
+export function serviceDraftKey(draft: ServiceDraft) {
+  return 'draft:' + draft.definition.working_directory;
+}
+
+// Share the detail view's workspace alias matching and alternative-launch grouping.
+// A blank command is an invitation to configure a service, not a launchable entry.
+export function projectServiceItems(root: string, saved: ServiceView[], drafts: ServiceDraft[]) {
+  const pending = pendingServiceDrafts(drafts, saved, '');
+  const { primaryDrafts } = groupServiceDrafts(pending, drafts, root);
+  const rows = saved.map(({ definition, current_run }) => ({
+    id: definition.id,
+    name: definition.name,
+    draft: false,
+    state: current_run?.state,
+  }));
+  for (const draft of primaryDrafts) {
+    if (!draft.command.trim() || !draft.definition.executable.trim()) continue;
+    rows.push({
+      id: serviceDraftKey(draft),
+      name: draft.definition.name,
+      draft: true,
+      state: undefined,
+    });
+  }
+  return rows;
+}
+
+export function projectServicePorts(ports: PortBinding[]) {
+  const byService = new Map<string, Set<number>>();
+  for (const binding of ports) {
+    if (binding.source !== 'DEVNOOK' || !binding.service_id || binding.process_kind !== 'SERVICE')
+      continue;
+    const values = byService.get(binding.service_id) ?? new Set<number>();
+    values.add(binding.port);
+    byService.set(binding.service_id, values);
+  }
+  return byService;
 }

@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -18,7 +19,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { buildActions, findCli, validatePlan } from './apply-registration.mjs';
+import { findCli, validatePlan } from './apply-registration.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./apply-registration.mjs', import.meta.url));
 const CLI = fileURLToPath(new URL('../../../target/debug/devnook', import.meta.url));
@@ -242,7 +243,7 @@ test('校验 Core 的端口、长度、就绪条件及配置大小', (t) => {
   api.readiness = { kind: 'PROCESS' };
   api.expected_ports = Array.from({ length: 32 }, (_, i) => i + 1);
   assert.doesNotThrow(() => validatePlan(plan));
-  api.readiness = { kind: 'PORT', port: 1 };
+  api.readiness = { kind: 'PORT', port: 33 };
   assert.throws(() => validatePlan(plan), /expected_ports.*31/);
   api.expected_ports = [];
   api.name = '测'.repeat(54);
@@ -251,81 +252,7 @@ test('校验 Core 的端口、长度、就绪条件及配置大小', (t) => {
   api.environment = Object.fromEntries(
     Array.from({ length: 33 }, (_, i) => [`FIXTURE_${i}`, 'a'.repeat(4096)]),
   );
-  assert.throws(
-    () => buildActions(validatePlan(plan), { definitions: [], workspaces: [], pages: [] }),
-    /128 KiB/,
-  );
-});
-
-test('现有状态校验 ID、跨项目页面、混合依赖图及页面容量', (t) => {
-  const { plan } = fixture(t);
-  const [web, api] = plan.services;
-  const project = { id: 'project' };
-  const external = {
-    id: EXISTING_ID,
-    name: 'Independent',
-    project_id: 'another',
-    dependencies: [],
-  };
-  const state = { project, definitions: [external], workspaces: [], pages: [] };
-  web.dependencies.push(EXISTING_ID);
-  assert.throws(() => buildActions(validatePlan(plan), state), /必须关联本项目服务/);
-  assert.throws(
-    () => buildActions(validatePlan(plan), { ...state, definitions: [] }),
-    /不存在或已归档/,
-  );
-  web.dependencies = ['API'];
-  plan.pages[1].service = EXISTING_ID;
-  assert.throws(() => buildActions(validatePlan(plan), state), /关联本项目服务/);
-  plan.pages[1].service = 'API';
-  api.id = '5f9a5c02-28ac-4563-91aa-7537d4fe812f';
-  const stored = {
-    name: 'old API',
-    id: api.id,
-    project_id: project.id,
-    dependencies: [],
-    secret_keys: ['EXISTING_KEY'],
-  };
-  const localId = '712c4930-cba7-45a3-aba1-81ab0a874bc8';
-  const local = { id: localId, project_id: project.id, dependencies: [api.id] };
-  const updated = { ...state, definitions: [...state.definitions, stored, local] };
-  api.secret_keys = ['EXISTING_KEY', 'OPENAI_API_KEY'];
-  const actions = buildActions(validatePlan(plan), updated);
-  assert.equal(actions.services[0].existing.id, api.id);
-  assert.deepEqual(actions.services[0].definition.secret_keys, ['EXISTING_KEY']);
-  assert.deepEqual(actions.services[0].pending, ['OPENAI_API_KEY']);
-  api.dependencies = [localId];
-  assert.throws(() => buildActions(validatePlan(plan), updated), /形成循环/);
-  local.dependencies = [EXISTING_ID];
-  assert.throws(() => buildActions(validatePlan(plan), updated), /必须关联本项目服务/);
-  api.dependencies = [];
-  updated.pages = Array.from({ length: 32 }, (_, i) => ({
-    id: `page-${i}`,
-    kind: 'LOCAL_HTML',
-    relative_path: `reports/${i}.html`,
-  }));
-  assert.throws(() => buildActions(validatePlan(plan), updated), /最多保存 32/);
-});
-
-test('同名或显式 ID 都无法覆盖含其他项目入口的启动方案', (t) => {
-  const { plan } = fixture(t);
-  const project = { id: 'app' };
-  const otherService = { id: EXISTING_ID, project_id: 'other', dependencies: [] };
-  const otherWorkspace = {
-    id: '64339a10-45f9-4775-842a-3e0608622244',
-    name: '联调',
-    service_ids: [EXISTING_ID],
-  };
-  const state = { project, definitions: [otherService], workspaces: [otherWorkspace], pages: [] };
-  assert.throws(() => buildActions(validatePlan(plan), state), /本项目独有的启动方案名称/);
-  plan.workspaces[0].id = otherWorkspace.id;
-  assert.throws(() => buildActions(validatePlan(plan), state), /本项目独有的启动方案名称/);
-  delete plan.workspaces[0].id;
-  plan.workspaces[0].name = '本项目联调';
-  plan.workspaces[0].services = [EXISTING_ID];
-  assert.throws(() => buildActions(validatePlan(plan), state), /必须关联本项目服务/);
-  plan.workspaces[0].services = ['Web'];
-  assert.equal(buildActions(validatePlan(plan), state).workspaces[0].existing, undefined);
+  assert.throws(() => validatePlan(plan), /128 KiB/);
 });
 
 test('静态错误发生在 CLI 定位之前，敏感输入不进入诊断', (t) => {
@@ -341,7 +268,7 @@ test('静态错误发生在 CLI 定位之前，敏感输入不进入诊断', (t)
       path.join(parent, 'data'),
       '--plan',
       '-',
-      '--apply',
+      '--dry-run',
     ],
     {
       input: JSON.stringify(plan),
@@ -362,7 +289,7 @@ test('优先探测的旧版 .app 安全跳过，带布尔标记的 .app 可用�
   const newCli = path.join(newApp, 'MacOS/devnook-desktop');
   for (const cli of [oldCli, newCli]) mkdirSync(path.dirname(cli), { recursive: true });
   writeFileSync(oldCli, '#!/bin/sh\nprintf called > "$0.called"\nexit 42\n', { mode: 0o700 });
-  writeFileSync(newCli, '#!/bin/sh\ncase "$*" in *status) echo "true";; *) echo "[]";; esac\n', {
+  writeFileSync(newCli, '#!/bin/sh\necho \'{"mode":"dry-run","plan_id":"fixture"}\'\n', {
     mode: 0o700,
   });
   writeFileSync(
@@ -401,7 +328,7 @@ test('保留主模块符号链接时仍从脚本真实位置发现仓库 CLI', (
   for (const file of [source, cli]) mkdirSync(path.dirname(file), { recursive: true });
   copyFileSync(SCRIPT, source);
   symlinkSync(source, link);
-  writeFileSync(cli, '#!/bin/sh\ncase "$*" in *status) echo "true";; *) echo "[]";; esac\n', {
+  writeFileSync(cli, '#!/bin/sh\necho \'{"mode":"dry-run","plan_id":"fixture"}\'\n', {
     mode: 0o700,
   });
   const result = spawnSync(
@@ -413,7 +340,7 @@ test('保留主模块符号链接时仍从脚本真实位置发现仓库 CLI', (
   assert.equal(JSON.parse(result.stdout).cli, cli);
 });
 
-function rpc(socket, method, params = {}) {
+function rpc(socket, method, params = {}, origin = 'CLI') {
   return new Promise((resolve, reject) => {
     const stream = createConnection(socket);
     let message = '';
@@ -429,7 +356,7 @@ function rpc(socket, method, params = {}) {
           version: 10,
           method,
           params,
-          context: { origin: 'CLI', credential: '', read_only: false },
+          context: { origin, credential: '', read_only: false },
         }),
       );
     });
@@ -528,14 +455,38 @@ test('真实 CLI：隔离预览无写入、登记回读、复跑复用 ID 和偏
         CLI,
         '--data-dir',
         dataDir,
-        '--plan',
-        input === undefined ? planFile : '-',
+        ...(args.includes('--apply') || args.includes('--inspect')
+          ? []
+          : ['--plan', input === undefined ? planFile : '-']),
         ...args,
       ],
       input,
     );
 
   await withIsolatedCore(t, dataDir, async (socket) => {
+    const previewPlan = (p) => script([], JSON.stringify(p));
+    const apply = (preview) => script(['--apply', '--plan-id', preview.plan_id]);
+    const inspect = () => script(['--inspect', plan.project.path]);
+    const root = plan.project.path;
+    writeFileSync(
+      path.join(root, 'package.json'),
+      JSON.stringify({ private: true, packageManager: 'pnpm@9.15.0', workspaces: ['frontend'] }),
+    );
+    writeFileSync(path.join(root, 'pnpm-workspace.yaml'), "packages:\n  - 'frontend'\n");
+    writeFileSync(
+      path.join(root, 'frontend/package.json'),
+      JSON.stringify({ name: 'web', scripts: { dev: 'vite' } }),
+    );
+    const initial = inspect();
+    assert.equal(initial.project, null);
+    assert.ok(
+      initial.drafts.some(
+        (d) =>
+          d.definition.working_directory === path.join(root, 'frontend') &&
+          d.definition.executable === 'pnpm',
+      ),
+      JSON.stringify(initial),
+    );
     const preview = script();
     assert.equal(preview.mode, 'dry-run');
     assert.equal(preview.cli, CLI);
@@ -555,7 +506,10 @@ test('真实 CLI：隔离预览无写入、登记回读、复跑复用 ID 和偏
 
     // New Keychain keys stay pending. This test never writes real Keychain values.
     plan.services[1].secret_keys = ['DEVNOOK_FIXTURE_TOKEN'];
-    const first = script(['--apply'], JSON.stringify(plan));
+    const first = apply(previewPlan(plan));
+    assert.equal(first.status, 'complete');
+    assert.deepEqual(first.remaining, []);
+    assert.throws(() => apply(preview), /预览/);
     assert.equal(first.mode, 'apply');
     const { id: projectId } = first.project;
     assert.equal(first.project.project_type, 'PYTHON');
@@ -581,6 +535,7 @@ test('真实 CLI：隔离预览无写入、登记回读、复跑复用 ID 和偏
     });
     delete plan.project.category;
     plan.pages[0].description = '新版说明';
+    plan.services[1].id = api.id;
     plan.services[1].readiness.port = 8001;
     plan.services[1].expected_ports = [8001];
     plan.services[1].args[2] = '8001';
@@ -590,10 +545,18 @@ test('真实 CLI：隔离预览无写入、登记回读、复跑复用 ID 和偏
     plan.workspaces[0].services = [web.id];
     writeFileSync(planFile, JSON.stringify(plan));
     const update = script(['--dry-run']);
-    assert.equal(update.actions.project.action, 'update');
+    assert.equal(update.actions.project.action, 'keep');
     assert.equal(update.actions.services[0].revision, api.revision);
-    assert.ok(update.actions.pages.every(({ action }) => action === 'update'));
-    const second = script(['--apply']);
+    assert.deepEqual(
+      update.actions.pages.map((a) => a.action),
+      ['update', 'keep'],
+    );
+    assert.deepEqual(update.actions.services[0].changes.expected_ports, {
+      before: [8000],
+      after: [8001],
+    });
+    const second = apply(update);
+    assert.throws(() => apply(update), /预览/);
     assert.equal(second.project.id, projectId);
     for (const key of ['services', 'workspaces', 'pages']) {
       assert.deepEqual(
@@ -632,5 +595,502 @@ test('真实 CLI：隔离预览无写入、登记回读、复跑复用 ID 和偏
     assert.equal(pages.length, 2);
     assert.equal(pages.find(({ kind }) => kind === 'SERVICE_PATH').service_id, api.id);
     assert.equal(pages.find(({ kind }) => kind === 'LOCAL_HTML').description, '新版说明');
+
+    const same = script();
+    for (const key of ['services', 'workspaces', 'pages'])
+      assert.ok(same.actions[key].every((a) => a.action === 'keep'));
+    const third = apply(same);
+    assert.deepEqual(third.services, second.services);
+    assert.deepEqual(third.workspaces, second.workspaces);
+    assert.deepEqual(third.pages, second.pages);
+    const context = inspect();
+    assert.equal(context.project.id, projectId);
+    assert.ok(context.services.every((s) => !('environment' in s)));
+    const patch = (...services) => previewPlan({ project: { path: root }, services });
+    const stale = patch({ id: api.id, log_limit_kb: 2048 });
+    const change = patch({
+      id: api.id,
+      args: ['app.py', '--port', '8001', '--dev'],
+      readiness: { timeout_seconds: 45 },
+    });
+    assert.deepEqual(Object.keys(change.actions.services[0].changes).sort(), ['args', 'readiness']);
+    apply(change);
+    assert.throws(() => apply(stale), /重新预览/);
+    const current = cli('service', 'list').find((v) => v.definition.id === api.id).definition;
+    assert.deepEqual(current.environment, { PYTHONUNBUFFERED: '1' });
+    assert.equal(current.readiness.port, 8001);
+    assert.equal(current.readiness.timeout_seconds, 45);
+    assert.equal(current.log_limit_kb, 1024);
+    assert.deepEqual(current.expected_ports, [8001]);
+    const rename = patch({ ...plan.services[0], name: 'Vue' });
+    assert.equal(rename.actions.services[0].action, 'keep');
+    assert.equal(rename.actions.services[0].name, 'Web');
+    assert.throws(() => patch({ ...plan.services[0], working_directory: 'backend' }), /入口/);
+    assert.throws(() => patch({ id: api.id, dependencies: [web.id] }), /循环/);
+    assert.throws(() => patch({ id: api.id, dependencies: [EXISTING_ID] }), /引用/);
+    assert.throws(
+      () =>
+        previewPlan({ project: plan.project, pages: [{ ...plan.pages[1], service: EXISTING_ID }] }),
+      /引用/,
+    );
+    assert.throws(
+      () =>
+        previewPlan({
+          project: plan.project,
+          pages: Array.from({ length: 31 }, (_, i) => ({
+            ...plan.pages[1],
+            relative_path: '/p' + i,
+          })),
+        }),
+      /32/,
+    );
+    const other = { path: parent };
+    const foreign = apply(
+      previewPlan({
+        project: other,
+        services: [{ name: 'Other', runtime_type: 'OTHER', executable: 'worker' }],
+      }),
+    );
+    assert.throws(() => patch({ id: foreign.services[0].id, args: [] }), /当前项目/);
+    for (const id of [undefined, first.workspaces[0].id]) {
+      assert.throws(
+        () =>
+          previewPlan({
+            project: other,
+            workspaces: [{ id, name: '联调', services: [foreign.services[0].id] }],
+          }),
+        /其他项目/,
+      );
+    }
+    assert.throws(() => script(['--apply']), /plan-id/);
+  });
+});
+
+test('部分失败保留 CLI 结构化结果，禁止同时替换清单', (t) => {
+  const { parent } = fixture(t);
+  const cli = path.join(parent, 'devnook');
+  const response = {
+    mode: 'apply',
+    status: 'partial',
+    completed: [{ name: 'API' }],
+    remaining: [{ name: 'Web' }],
+  };
+  writeFileSync(cli, `#!/bin/sh\necho '${JSON.stringify(response)}'\nexit 1\n`, { mode: 0o700 });
+  const args = [SCRIPT, '--cli', cli, '--apply', '--plan-id', 'fixture'];
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.deepEqual(JSON.parse(result.stdout), { ...response, cli });
+  const replaced = spawnSync(process.execPath, [...args, '--plan', '-'], { encoding: 'utf8' });
+  assert.equal(replaced.status, 1);
+  assert.equal(replaced.stdout, '');
+  assert.match(replaced.stderr, /plan-id/);
+});
+
+test('目录批量接入：独立扫描、统一预览、逐项回读、保留已有配置和隔离失败', async (t) => {
+  if (!existsSync(CLI)) return t.skip('请先运行 pnpm build:cli');
+  const { parent, plan } = fixture(t);
+  const root = path.join(parent, 'collection with spaces');
+  const dataDir = path.join(parent, 'data');
+  mkdirSync(dataDir, { mode: 0o700 });
+  const add = (name) => {
+    const dir = path.join(root, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name, scripts: { dev: 'vite' } }),
+    );
+    return {
+      project: { path: dir },
+      services: [{ name: 'Web', runtime_type: 'NODE', executable: 'npm', args: ['run', 'dev'] }],
+    };
+  };
+  const plans = Array.from({ length: 36 }, (_, i) => add('app-' + String(i).padStart(2, '0')));
+  mkdirSync(path.join(plans[0].project.path, '.git'));
+  add('app-00/frontend');
+  add('node_modules/dependency');
+  add('.env.local/hidden');
+  symlinkSync(plan.project.path, path.join(root, 'linked'));
+  await withIsolatedCore(t, dataDir, async () => {
+    const run = (args, input, status = 0) => {
+      const result = spawnSync(
+        process.execPath,
+        [SCRIPT, '--cli', CLI, '--data-dir', dataDir, ...args],
+        {
+          input: JSON.stringify(input),
+          encoding: 'utf8',
+          maxBuffer: 8 * 1024 * 1024,
+          timeout: 30000,
+        },
+      );
+      assert.equal(result.status, status, result.stderr || result.stdout.slice(0, 400));
+      return result.stdout ? JSON.parse(result.stdout) : null;
+    };
+    const preview = (plans) => run(['--batch', '-', '--dry-run'], { root, plans });
+    const save = (batch, status) =>
+      run(['--apply', '--batch-id', batch.batch_id], undefined, status);
+    const list = () =>
+      JSON.parse(execFileSync(CLI, ['--data-dir', dataDir, '--json', 'project', 'list']));
+    const scan = run(['--scan', root]);
+    assert.deepEqual(
+      scan.candidates.map((c) => c.path),
+      plans.map((p) => p.project.path),
+    );
+    const page = run(['--scan', root, '--limit', '2', '--offset', '1']);
+    assert.equal(page.next_offset, 3);
+    assert.equal(
+      page.candidates[0].inspect?.path,
+      plans[1].project.path,
+      JSON.stringify(page.candidates[0]),
+    );
+    assert.equal(page.candidates[1].inspect.project, null);
+    run(['--scan', path.join(root, 'linked')], undefined, 1);
+    run(['--scan', path.join(root, 'node_modules')], undefined, 1);
+    run(['--scan', root, '--limit', '0'], undefined, 1);
+    const lastPage = run(['--scan', root, '--limit', '5', '--offset', '35']);
+    assert.equal(lastPage.next_offset, null);
+    assert.equal(lastPage.candidates.length, 1);
+    run(['--batch', '-', '--apply'], { root, plans }, 1);
+    const invalid = structuredClone(plans[35]);
+    invalid.services[0].environment = { API_TOKEN: 'test-value-not-for-output' };
+    const first = preview([...plans.slice(0, 34), plan, invalid, plans[1]]);
+    assert.ok(!JSON.stringify(first).includes('test-value-not-for-output'));
+    assert.equal(first.summary.ready, 34, JSON.stringify(first.results[0]));
+    assert.equal(first.summary.new_services, 34);
+    assert.equal(first.summary.blocked, 3);
+    assert.equal(first.summary.excluded, 1);
+    assert.deepEqual(first.excluded, [plans[34].project.path]);
+    assert.equal(first.results[35].path, plans[35].project.path);
+    assert.deepEqual(list(), []);
+    const done = save(first);
+    assert.equal(done.complete, 34, JSON.stringify(done.results[0]));
+    assert.equal(done.status, 'complete');
+    assert.ok(done.results.every((r) => r.status === 'complete' && !r.next_id));
+    const saved = list();
+    assert.equal(saved.length, 34);
+    const repo = saved.find((p) => p.canonical_path === plans[0].project.path);
+    assert.ok(repo.is_git && repo.components.some((c) => c.canonical_path.endsWith('/frontend')));
+    const services = JSON.parse(
+      execFileSync(CLI, ['--data-dir', dataDir, '--json', 'service', 'list']),
+    );
+    assert.equal(services.length, 34);
+    assert.ok(services.every((s) => s.current_run === null));
+    assert.equal(save(first, 1).status, 'failed');
+    const repeat = preview(plans.slice(0, 34));
+    assert.equal(repeat.summary.keep, 34, JSON.stringify(repeat.results[0]));
+    assert.equal(repeat.batch_id, undefined);
+    const edited = structuredClone(plans[0]);
+    edited.services[0].args = ['run', 'start'];
+    const last = preview([edited, ...plans.slice(34)]);
+    assert.equal(last.results[0].status, 'blocked', JSON.stringify(last.results[0]));
+    assert.equal(last.summary.ready, 2);
+    renameSync(plans[34].project.path, path.join(parent, 'moved'));
+    const partial = save(last, 1);
+    assert.equal(partial.status, 'partial');
+    assert.deepEqual(
+      partial.results.map((r) => r.status),
+      ['failed', 'complete'],
+    );
+    assert.equal(list().length, 35);
+    assert.equal(preview([plans[0]]).summary.keep, 1);
+  });
+});
+
+test('桌面批量接入：确认范围固定，断线后以 Core 回读为准，过期凭据不可重放', async (t) => {
+  if (!existsSync(CLI)) return t.skip('请先运行 pnpm build:cli');
+  const { parent } = fixture(t);
+  const root = path.join(parent, 'projects');
+  const dataDir = path.join(parent, 'data');
+  mkdirSync(dataDir, { mode: 0o700 });
+  const plans = ['a', 'b', 'c', 'd', 'e'].map((name) => {
+    const dir = path.join(root, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({ name, scripts: { dev: 'vite' } }),
+    );
+    return {
+      project: { path: dir },
+      services: [
+        {
+          name: 'Web',
+          runtime_type: 'NODE',
+          executable: 'npm',
+          args: ['run', 'dev'],
+          environment: { DEMO: 'never-show-value' },
+        },
+      ],
+    };
+  });
+  await withIsolatedCore(t, dataDir, async (socket) => {
+    const gui = (method, params) => rpc(socket, 'registration_batch_' + method, params, 'GUI');
+    const submit = () =>
+      JSON.parse(
+        execFileSync(
+          process.execPath,
+          [SCRIPT, '--cli', CLI, '--data-dir', dataDir, '--batch', '-', '--desktop', '--dry-run'],
+          { input: JSON.stringify({ root, plans }) },
+        ),
+      );
+    const invalid = structuredClone(plans[1]);
+    invalid.services[0].environment = { API_TOKEN: 'sensitive-test-input' };
+    const blocked = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [SCRIPT, '--cli', CLI, '--data-dir', dataDir, '--batch', '-', '--desktop'],
+        { input: JSON.stringify({ root, plans: [plans[0], invalid] }) },
+      ),
+    );
+    assert.equal(blocked.summary.blocked, 1);
+    const [candidate] = await gui('list');
+    const checked = await gui('review', candidate);
+    assert.ok(!JSON.stringify(checked).includes('sensitive-test-input'));
+    assert.equal(checked.preview.results[1].path, invalid.project.path);
+    assert.equal(checked.preview.results[1].status, 'blocked');
+    assert.ok(!checked.preview.excluded.includes(invalid.project.path));
+    await assert.rejects(
+      gui('step', { review_id: candidate.review_id, ticket: checked.ticket, selected: [1] }),
+    );
+    await gui('dismiss', candidate);
+    const first = submit();
+    assert.equal(first.desktop, true);
+    assert.equal(first.batch_id, undefined);
+    await assert.rejects(rpc(socket, 'registration_batch_list'));
+    const [entry] = await gui('list');
+    assert.equal(entry.ticket, undefined);
+    const key = { review_id: entry.review_id };
+    await assert.rejects(rpc(socket, 'registration_batch_next', { batch_id: key.review_id }));
+    const review = await gui('review', key);
+    assert.equal(review.pending, 5);
+    assert.ok(!JSON.stringify(review).includes('never-show-value'));
+    const commit = (ticket, selected = []) => gui('step', { ...key, ticket, selected });
+    await assert.rejects(commit('wrong', [0]));
+    for (const invalid of [[], [0, 0], [0, 9]])
+      await assert.rejects(commit(review.ticket, invalid));
+    assert.deepEqual(await rpc(socket, 'list_projects'), []);
+    await commit(review.ticket, [0, 2, 3, 4]); // drop the receipt
+    await assert.rejects(commit(review.ticket, [0, 2, 3, 4]));
+    const resume = await gui('review', key);
+    assert.equal(resume.pending, 3);
+    assert.equal(resume.total, 4);
+    assert.deepEqual(
+      resume.preview.results.map((r) => r.status),
+      ['complete', 'skipped', 'ready', 'ready', 'ready'],
+    );
+    await assert.rejects(commit(resume.ticket, [1]));
+    renameSync(plans[2].project.path, path.join(parent, 'moved'));
+    const stale = await commit(resume.ticket);
+    assert.equal(stale.row.status, 'failed');
+    const race = await Promise.allSettled([commit(stale.ticket), commit(stale.ticket)]);
+    assert.equal(race.filter((r) => r.status === 'fulfilled').length, 1);
+    const last = await gui('review', key);
+    assert.equal(last.pending, 1);
+    assert.equal((await commit(last.ticket)).pending, 0);
+    const done = await gui('review', key);
+    assert.equal(done.ticket, undefined);
+    assert.deepEqual(
+      done.preview.results.map((r) => r.status),
+      ['complete', 'skipped', 'failed', 'complete', 'complete'],
+    );
+    await gui('dismiss', key);
+    await assert.rejects(gui('review', key));
+    assert.deepEqual((await rpc(socket, 'list_projects')).map((p) => p.name).sort(), [
+      'a',
+      'd',
+      'e',
+    ]);
+    assert.ok((await rpc(socket, 'list_services')).every((s) => s.current_run === null));
+    submit();
+    const [pending] = await gui('list');
+    const fresh = await gui('review', { review_id: pending.review_id });
+    assert.equal(fresh.pending, 1);
+    await gui('dismiss', { review_id: pending.review_id });
+    await assert.rejects(
+      gui('step', { review_id: pending.review_id, ticket: fresh.ticket, selected: [1] }),
+    );
+  });
+});
+
+test('指定多项目同步：不同父目录、逐服务勾选、版本失效与偏好保留', async (t) => {
+  if (!existsSync(CLI)) return t.skip('请先运行 pnpm build:cli');
+  const { parent } = fixture(t);
+  const dataDir = path.join(parent, 'data');
+  mkdirSync(dataDir, { mode: 0o700 });
+  const dirs = ['projects/alpha', 'clients/beta', 'projects/other'].map((name) => {
+    const dir = path.join(parent, name);
+    mkdirSync(path.join(dir, 'web'), { recursive: true });
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
+    return dir;
+  });
+  const [a, b, other] = dirs;
+  await withIsolatedCore(t, dataDir, async (socket) => {
+    const call = (args, input) =>
+      JSON.parse(
+        execFileSync(process.execPath, [SCRIPT, '--cli', CLI, '--data-dir', dataDir, ...args], {
+          input: JSON.stringify(input),
+          stdio: ['pipe', 'pipe', 'pipe'],
+        }),
+      );
+    const apply = (input) => call(['--apply', '--plan-id', call(['--plan', '-'], input).plan_id]);
+    const inspect = () => call(['--inspect-projects', '-'], [a, b]);
+    const submit = (plans) => call(['--sync', '-'], { paths: [a, b], plans });
+    const gui = (method, params) => rpc(socket, 'registration_batch_' + method, params, 'GUI');
+    const service = (name) => ({
+      name,
+      runtime_type: 'NODE',
+      executable: 'npm',
+      args: ['run', name],
+    });
+    for (const dir of dirs)
+      apply({
+        project: { path: dir, category: 'Custom' },
+        services: [
+          { ...service('Web'), environment: { MODE: 'private-fixture' }, log_limit_kb: 2048 },
+          service('API'),
+          service('Worker'),
+        ],
+      });
+    const initial = inspect();
+    assert.deepEqual(
+      initial.results.map((i) => i.path),
+      [a, b],
+    );
+    assert.ok(!JSON.stringify(initial).includes('private-fixture'));
+    const patch = (i, name, changes = {}) => {
+      const { id, revision } = initial.results[i].services.find((s) => s.name === name);
+      return { id, revision, ...changes };
+    };
+    const absent = path.join(parent, 'clients/new');
+    mkdirSync(absent);
+    const missing = call(['--inspect-projects', '-'], [a, absent]);
+    assert.equal(missing.results[0].path, a);
+    assert.match(missing.results[1].error, /未登记/);
+    assert.throws(() => call(['--inspect-projects', '-'], [a, a]));
+    const guarded = await rpc(socket, 'registration_sync_submit', {
+      plan: {
+        paths: [a, absent],
+        plans: [
+          {
+            project: { path: a },
+            services: [
+              { id: patch(0, 'Web').id, args: ['new'] },
+              patch(0, 'Web', { name: 'renamed' }),
+              patch(0, 'API', { environment: { MODE: 'changed' } }),
+              patch(0, 'API', { working_directory: '../other' }),
+            ],
+          },
+          { project: { path: absent }, services: [service('Web')] },
+        ],
+      },
+    });
+    assert.equal(guarded.summary.blocked, 5);
+    assert.equal(guarded.summary.ready, 0);
+    assert.deepEqual(await gui('list'), []);
+    assert.equal((await rpc(socket, 'list_projects')).length, 3);
+    await assert.rejects(
+      rpc(socket, 'registration_sync_submit', {
+        plan: {
+          paths: [a],
+          plans: [{ project: { path: a, category: 'Overwrite' }, services: [] }],
+        },
+      }),
+    );
+    const outside = { project: { path: other }, services: [service('Extra')] };
+    assert.throws(() => submit([outside]));
+    await assert.rejects(
+      rpc(socket, 'registration_sync_submit', { plan: { paths: [a], plans: [outside] } }),
+    );
+    assert.throws(() => call(['--sync', '-', '--apply'], {}));
+    const input = [
+      {
+        project: { path: a },
+        services: [
+          patch(0, 'Web', {
+            args: ['run', 'dev'],
+            working_directory: 'web',
+            expected_ports: [5173],
+          }),
+          patch(0, 'API', { args: ['run', 'start'] }),
+          patch(0, 'Worker', { args: ['run', 'worker'] }),
+          service('Docs'),
+        ],
+        review: ['Preview'],
+      },
+      {
+        project: { path: b },
+        services: [
+          patch(1, 'Web', { args: ['run', 'dev'] }),
+          patch(1, 'API'),
+          patch(0, 'Web', { args: ['run', 'wrong-project'] }),
+          { ...service('blocked'), environment: { API_TOKEN: 'test-secret-value' } },
+          { ...service('Web'), expected_ports: [5555] },
+        ],
+      },
+    ];
+    const preview = submit(input);
+    assert.equal(
+      preview.summary.ready,
+      5,
+      JSON.stringify(preview.results.map((r) => [r.service, r.status, r.error])),
+    );
+    assert.equal(preview.summary.updated_services, 4);
+    assert.equal(preview.summary.keep, 1);
+    assert.equal(preview.summary.review, 1);
+    assert.equal(preview.summary.blocked, 3);
+    assert.equal(preview.batch_id, undefined);
+    assert.ok(!JSON.stringify(preview).includes('test-secret-value'));
+    assert.deepEqual(inspect(), initial);
+    const [entry] = await gui('list');
+    const key = { review_id: entry.review_id };
+    let step = await gui('review', key);
+    assert.equal(step.sync, true);
+    assert.deepEqual(step.preview.results[0].preview.actions.services[0].changes.args, {
+      before: ['run', 'Web'],
+      after: ['run', 'dev'],
+    });
+    await assert.rejects(gui('step', { ...key, ticket: step.ticket, selected: [4] }));
+    apply({
+      project: { path: b },
+      services: [{ id: patch(1, 'Web').id, args: ['run', 'manual'] }],
+    });
+    const statuses = [];
+    while (step.pending) {
+      step = await gui('step', {
+        ...key,
+        ticket: step.ticket,
+        selected: step.started ? [] : [0, 1, 3, 5],
+      });
+      statuses.push(step.status);
+    }
+    assert.deepEqual(statuses, ['complete', 'complete', 'complete', 'failed']);
+    const [alpha, beta] = inspect().results;
+    assert.equal(alpha.project.category, 'Custom');
+    const web = alpha.services.find((s) => s.name === 'Web');
+    assert.equal(web.id, patch(0, 'Web').id);
+    assert.equal(web.log_limit_kb, 2048);
+    assert.deepEqual(web.environment_keys, ['MODE']);
+    assert.equal(web.working_directory, path.join(a, 'web'));
+    assert.deepEqual(web.expected_ports, [5173]);
+    assert.deepEqual(alpha.services.find((s) => s.name === 'API').args, ['run', 'start']);
+    assert.equal(
+      alpha.services.find((s) => s.name === 'Worker').revision,
+      patch(0, 'Worker').revision,
+    );
+    assert.equal(alpha.services.length, 4);
+    assert.deepEqual(beta.services.find((s) => s.name === 'Web').args, ['run', 'manual']);
+    assert.ok((await rpc(socket, 'list_services')).every((s) => s.current_run === null));
+    assert.equal(
+      submit([{ project: { path: a }, services: [patch(0, 'Web', { args: ['run', 'again'] })] }])
+        .summary.blocked,
+      1,
+    );
+    assert.equal(
+      submit([
+        {
+          project: { path: a },
+          services: [{ id: web.id, revision: web.revision, args: ['run', 'dev'] }, service('Docs')],
+        },
+      ]).summary.keep,
+      2,
+    );
   });
 });

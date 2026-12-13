@@ -1,0 +1,555 @@
+.ai-integration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  font-size: var(--type-body);
+  line-height: 1.5;
+  container-type: inline-size;
+  min-width: 0;
+}
+.ai-pane {
+  min-width: 0;
+  padding: 1.15rem 1.35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--panel);
+  box-shadow: 0 1px 2px var(--shadow);
+  overflow-wrap: anywhere;
+}
+.ai-integration :is(p, h2, dl, dd) {
+  margin: 0;
+}
+.ai-integration h2 {
+  font-size: 1.06rem;
+  line-height: 1.35;
+  font-weight: 630;
+  color: var(--text);
+}
+.ai-integration code {
+  font-family: var(--mono);
+  font-size: var(--type-meta);
+  color: var(--muted);
+  user-select: text;
+}
+.ai-integration :is(.ok, .create) {
+  color: var(--success);
+}
+.ai-integration .warn {
+  color: var(--warning);
+}
+.ai-integration .ai-error {
+  color: var(--danger);
+  margin-top: 0.65rem;
+}
+.ai-head,
+.ai-client,
+.ai-update,
+.ai-plan,
+.ai-client-actions,
+.ai-approval,
+.ai-project,
+.ai-change-head,
+.ai-counts {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.ai-head {
+  color: var(--muted);
+  font-size: var(--type-control);
+}
+.ai-head > svg {
+  color: var(--accent);
+}
+.ai-end {
+  margin-left: auto;
+}
+.ai-version,
+.ai-count,
+.ai-counts span,
+.ai-change-head > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--type-meta);
+  font-weight: 550;
+  border-radius: 0.4rem;
+  background: var(--panel-top);
+  padding: 0.13rem 0.48rem;
+  color: var(--muted);
+}
+.ai-version {
+  font-family: var(--mono);
+  background: var(--code-bg);
+}
+.ai-client-block {
+  padding: 0.86rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.ai-client {
+  gap: 0.85rem;
+}
+.ai-logo {
+  display: grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 0.72rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.ai-logo.claude {
+  color: var(--orange);
+  background: var(--orange-bg);
+}
+.ai-logo.agents {
+  color: var(--violet);
+  background: var(--violet-bg);
+}
+.ai-identity,
+.ai-project {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  flex: 1 1 15rem;
+  min-width: 0;
+}
+.ai-client-actions {
+  margin-left: auto;
+  gap: 1.2rem;
+  color: var(--muted);
+  font-size: var(--type-control);
+}
+.ai-client-actions .button.secondary {
+  color: var(--accent);
+  min-width: 5.25rem;
+}
+.ai-status,
+.ai-linked,
+.ai-approval > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.ai-integration .ai-note,
+.ai-client-block p,
+.ai-pane > p.ok {
+  font-size: var(--type-control);
+  margin-top: 0.75rem;
+}
+.ai-integration .ai-note,
+.ai-linked,
+.ai-plan > span,
+.ai-approval > span {
+  color: var(--muted);
+  font-size: var(--type-control);
+}
+.ai-update,
+.ai-receipt,
+.ai-warnings {
+  margin-top: 0.85rem;
+  padding: 0.75rem 0.95rem;
+  background: var(--panel-top);
+  border-radius: var(--radius-control);
+  font-size: var(--type-control);
+}
+.ai-update p {
+  margin: 0;
+  flex: 1 1 15rem;
+}
+.ai-receipt p {
+  margin-top: 0.3rem;
+}
+.ai-warnings,
+.ai-update {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.ai-prompts .segmented-control {
+  margin: 1rem 0 0.75rem;
+  flex-wrap: wrap;
+}
+.ai-batch-root {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: 0.75rem;
+  color: var(--muted);
+  font-size: var(--type-meta);
+}
+.ai-batch-root button {
+  flex-shrink: 0;
+}
+.ai-prompt {
+  font-size: var(--type-body);
+  background: var(--panel-top);
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-control);
+  line-height: 1.7;
+  color: var(--text-secondary);
+  user-select: text;
+}
+.ai-prompt p {
+  white-space: pre-line;
+}
+.ai-prompt details {
+  color: var(--muted);
+  font-size: var(--type-meta);
+  margin-top: 0.4rem;
+}
+.ai-prompt summary {
+  cursor: pointer;
+  width: fit-content;
+  max-width: 100%;
+}
+.ai-inbox.empty {
+  order: 1;
+  padding-block: 0.9rem;
+}
+.ai-empty {
+  flex: 1 1 15rem;
+  line-height: 1.55;
+}
+.ai-inbox:not(.empty) {
+  border-color: var(--accent-line);
+}
+.ai-plan {
+  padding: 0.85rem 0 0;
+  margin-top: 0.85rem;
+  border-top: 1px solid var(--line);
+  gap: 0.8rem;
+}
+.ai-plan .button.secondary {
+  color: var(--accent);
+}
+.ai-project strong {
+  font-size: 1rem;
+}
+.ai-integration .ai-count,
+.ai-integration .ai-change-head .update,
+.ai-integration .update {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.ai-integration .ai-change-head .create,
+.ai-integration .create {
+  background: var(--success-bg);
+}
+.ai-counts,
+.ai-review > .ai-project {
+  margin-top: 0.75rem;
+}
+.ai-change {
+  border-top: 1px solid var(--line);
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+}
+.ai-change-head {
+  font-size: var(--type-control);
+  color: var(--muted);
+}
+.ai-change-head strong {
+  color: var(--text);
+  font-size: var(--type-body);
+}
+.ai-change dl {
+  display: grid;
+  gap: 0.32rem;
+  margin-top: 0.55rem;
+}
+.ai-diff {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.8rem;
+  align-items: baseline;
+  color: var(--muted);
+  font-size: var(--type-control);
+}
+.ai-diff dd {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.ai-diff code {
+  white-space: pre-wrap;
+  color: var(--text);
+  padding: 0.15rem 0.4rem;
+  background: var(--code-bg);
+  border-radius: 0.35rem;
+}
+.ai-diff .ai-before {
+  color: var(--muted);
+  background: none;
+  padding-inline: 0;
+}
+.ai-approval {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+}
+.ai-approval .warn {
+  color: var(--warning);
+}
+@container (max-width: 570px) {
+  .ai-pane {
+    padding: 0.9rem;
+  }
+  .ai-client-actions {
+    gap: 0.7rem;
+  }
+  .ai-identity {
+    flex-basis: 13rem;
+  }
+  .ai-prompts .segmented-control {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ai-prompts .segmented-control > button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .ai-prompts .segmented-control > button {
+    white-space: normal;
+    padding-inline: 0.3rem;
+  }
+  .ai-diff {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+  .ai-plan .ai-project {
+    flex-basis: 100%;
+  }
+}
+
+.ai-launch {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.75rem;
+  margin-top: 0.5rem;
+  color: var(--muted);
+  font-size: var(--type-control);
+}
+.ai-launch code:last-child {
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.ai-integration:has(.ai-review) > .ai-pane:not(.ai-inbox) {
+  display: none;
+}
+@container (max-width: 570px) {
+  .ai-client {
+    gap: 0.5rem;
+  }
+  .ai-client-actions {
+    gap: 0.55rem;
+  }
+  .ai-identity {
+    flex-basis: 14.5rem;
+  }
+  .ai-identity code {
+    font-size: 11px;
+  }
+  .ai-diff {
+    grid-template-columns: 7rem minmax(0, 1fr);
+  }
+}
+
+.batch-pane .batch-path {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.batch-pane code {
+  display: block;
+}
+.batch-pane .batch-root {
+  margin: 0.35rem 0 0.85rem;
+}
+.batch-summary,
+.batch-tools,
+.batch-line,
+.batch-title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.batch-summary,
+.batch-tools {
+  flex-wrap: wrap;
+}
+.batch-summary,
+.batch-more,
+.batch-state,
+.batch-detail > p {
+  color: var(--muted);
+  font-size: var(--type-control);
+}
+.batch-summary {
+  row-gap: 0.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.batch-summary strong,
+.batch-title strong {
+  color: var(--text);
+  font-weight: 600;
+}
+.batch-pane progress {
+  width: 100%;
+  height: 0.55rem;
+  accent-color: var(--accent);
+  margin-top: 0.5rem;
+}
+.batch-more {
+  margin-top: 0.6rem;
+  max-height: 7rem;
+  overflow: auto;
+}
+.batch-more summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.batch-tools {
+  margin: 0.9rem 0 0.55rem;
+}
+.batch-tools input {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.batch-filter-note {
+  margin-bottom: 0.5rem;
+  color: var(--warning);
+  font-size: var(--type-control);
+}
+.batch-list {
+  max-height: min(38vh, 25rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.batch-project + .batch-project {
+  border-top: 1px solid var(--line);
+}
+.batch-project.current,
+.batch-line:hover {
+  background: var(--accent-soft);
+}
+.batch-line {
+  padding: 0.55rem 0.8rem;
+}
+.batch-line input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  accent-color: var(--accent);
+  margin: 0;
+}
+.batch-title {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+  flex: 1;
+  text-align: left;
+  justify-content: space-between;
+}
+.batch-title:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.batch-title span {
+  min-width: 0;
+}
+.batch-title svg {
+  flex: none;
+  color: var(--muted);
+}
+.batch-title[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.batch-state {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  max-width: 32%;
+}
+.batch-state.ready {
+  color: var(--accent);
+}
+.batch-state.complete {
+  color: var(--success);
+}
+.batch-state.blocked,
+.batch-state.partial,
+.batch-state.failed {
+  color: var(--warning);
+}
+.batch-detail {
+  padding: 0.85rem 1rem;
+  border-top: 1px solid var(--line);
+  background: var(--panel-top);
+  user-select: text;
+}
+.batch-detail .ai-counts {
+  margin-top: 0;
+}
+.batch-list > .ai-note {
+  padding: 1rem;
+  margin: 0;
+}
+.batch-pane .ai-approval {
+  border-top: 0;
+  padding-top: 0;
+}
+.batch-pane .ai-approval .ai-empty {
+  flex-basis: 10rem;
+}
+.sync-projects {
+  margin-bottom: 0.75rem;
+}
+.sync-projects .batch-tools {
+  font-size: var(--type-control);
+  color: var(--muted);
+}
+.sync-projects .batch-list {
+  max-height: min(28vh, 16rem);
+}
+.sync-projects label {
+  cursor: pointer;
+}
+.sync-projects label:has(input:checked) {
+  background: var(--accent-soft);
+}
+.sync-projects label span {
+  min-width: 0;
+}
+.sync-projects code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.batch-state.update,
+.batch-state.create {
+  padding: 0.1rem 0.35rem;
+  border-radius: 0.35rem;
+}
+.batch-state.update {
+  color: var(--accent);
+}
+.batch-state.create {
+  color: var(--success);
+}
+.batch-state.review {
+  color: var(--warning);
+}
+
+.batch-detail > .ai-changes:first-child .ai-change:first-child {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}

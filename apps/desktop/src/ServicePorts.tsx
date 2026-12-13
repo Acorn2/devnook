@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CircleAlert, Network, Search, ShieldCheck, Square, SquareTerminal } from 'lucide-react';
 import { call } from './api';
 import { Modal } from './components';
+import { listenerAddress } from './PortPresentation';
 import Select from './Select';
 import ServiceBrowser, {
   BrowserAddressField,
@@ -83,11 +84,7 @@ export function ListeningPorts({
     >
       {bindings.map((b) => (
         <span key={`${b.pid}:${b.family}:${b.address}:${b.port}`}>
-          <code>
-            {b.family === 'IPv6'
-              ? `[${b.address.replace(/^\[|\]$/g, '')}]:${b.port}`
-              : `${b.address}:${b.port}`}
-          </code>
+          <code>{listenerAddress(b)}</code>
           <small>
             {b.family}
             {!compact && ` · PID ${b.pid}`}

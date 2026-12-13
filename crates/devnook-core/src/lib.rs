@@ -1,4 +1,5 @@
 pub mod access;
+pub mod background_tasks;
 pub mod browser;
 pub mod external_service;
 pub mod health;
@@ -8,6 +9,7 @@ pub mod model;
 pub mod process;
 mod process_kind;
 mod project_pages;
+mod registration;
 pub mod scanner;
 pub mod secrets;
 pub mod service_drafts;
@@ -15,6 +17,7 @@ pub mod service_logs;
 pub mod service_model;
 pub mod service_storage;
 pub mod service_worker;
+pub mod skill_install;
 pub mod storage;
 pub mod supervisor;
 pub mod workspace;
@@ -33,6 +36,9 @@ use uuid::Uuid;
 
 pub struct Core {
     db: Mutex<Connection>,
+    desktop_batches: Mutex<HashMap<String, registration::DesktopBatch>>,
+    registration_batches: Mutex<HashMap<String, registration::Batch>>,
+    registrations: Mutex<HashMap<String, registration::Pending>>,
     scans: Mutex<HashMap<String, Arc<scanner::ScanJob>>>,
     stops: Mutex<HashMap<String, (ProcessDetail, u64)>>,
     external_handoffs: Mutex<HashMap<String, external_service::PendingHandoff>>,
@@ -69,6 +75,9 @@ impl Core {
         protected.insert(std::process::id());
         Ok(Self {
             db: Mutex::new(storage::open(database)?),
+            desktop_batches: Mutex::new(HashMap::new()),
+            registration_batches: Mutex::new(HashMap::new()),
+            registrations: Mutex::new(HashMap::new()),
             scans: Mutex::new(HashMap::new()),
             stops: Mutex::new(HashMap::new()),
             external_handoffs: Mutex::new(HashMap::new()),
@@ -193,16 +202,7 @@ impl Core {
         tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
-    pub fn scan_start(&self, root: String, depth: usize) -> Result<String, String> {
-        if depth > 12 {
-            return Err("扫描深度应为 0（特征扫描）或 1–12（深度补扫）".into());
-        }
-        let root = PathBuf::from(root)
-            .canonicalize()
-            .map_err(|e| format!("扫描目录不可访问：{e}"))?;
-        if !root.is_dir() {
-            return Err("请选择目录".into());
-        }
+    fn scan_history(&self) -> Result<(HashSet<String>, Vec<PathBuf>), String> {
         let projects = self.projects()?;
         let imported = projects
             .iter()
@@ -216,6 +216,19 @@ impl Core {
             })
             .map(PathBuf::from)
             .collect();
+        Ok((imported, known))
+    }
+    pub fn scan_start(&self, root: String, depth: usize) -> Result<String, String> {
+        if depth > 12 {
+            return Err("扫描深度应为 0（特征扫描）或 1–12（深度补扫）".into());
+        }
+        let root = PathBuf::from(root)
+            .canonicalize()
+            .map_err(|e| format!("扫描目录不可访问：{e}"))?;
+        if !root.is_dir() {
+            return Err("请选择目录".into());
+        }
+        let (imported, known) = self.scan_history()?;
         let mut scans = self.scans.lock().map_err(|_| "扫描锁异常")?;
         if scans
             .values()

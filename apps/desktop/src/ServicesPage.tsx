@@ -1,15 +1,19 @@
 import { t, dateLocale } from './i18n';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import {
   Activity,
   ArrowRightLeft,
   ArrowLeft,
-  Clock,
+  MemoryStick,
   Code2,
   ChevronRight,
   CircleAlert,
   Copy,
   Cpu,
+  Folder,
+  LoaderCircle,
+  Maximize2,
+  Minimize2,
   Pencil,
   Play,
   Plus,
@@ -24,9 +28,10 @@ import {
 } from 'lucide-react';
 import { call } from './api';
 import RunLogPanel from './RunLogPanel';
+import { RunStateIcon } from './RunActivity';
 import ServiceEditor from './ServiceEditor';
 import ActionConfirmation from './ServiceConfirmation';
-import { Modal } from './components';
+import { EmptyState, Modal, ProjectWelcome, Reading } from './components';
 import { projectColor } from './ColorLabels';
 import ExternalServiceConfirmation from './ExternalServiceConfirmation';
 import ServiceConflicts from './ServiceConflicts';
@@ -42,12 +47,15 @@ import {
   managedServiceIdentity,
   relativeServiceDirectory,
   serviceIsActive,
+  matchesRestartTarget,
+  runFeedback,
   serviceStateLabel,
   formatCpuTime,
   formatMemoryBytes,
   externalServiceChoices,
   externalPortConflict,
   groupServiceDrafts,
+  serviceDraftKey as keyOf,
   groupServicesByProject,
   pendingServiceDrafts,
   projectServiceDiscoveryPrompt,
@@ -77,6 +85,7 @@ import type {
   ExternalServiceConfiguration,
   ExternalServiceHandoffPreview,
 } from './types';
+import type { QuickTarget } from './QuickLaunch';
 import type { MainNavigation } from './TrayPresentation';
 const active = serviceIsActive;
 const isLaunchable = ({ current_run }: ServiceView) =>
@@ -84,6 +93,13 @@ const isLaunchable = ({ current_run }: ServiceView) =>
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const date = (value: number) =>
   new Date(value * 1000).toLocaleString(dateLocale(), { hour12: false });
+
+function runTime(seconds: number) {
+  const value = new Date(seconds * 1000);
+  return value.toDateString() === new Date().toDateString()
+    ? value.toLocaleTimeString(dateLocale(), { hour12: false })
+    : date(seconds);
+}
 
 function fresh(project?: Project): ServiceDefinition {
   return {
@@ -120,17 +136,38 @@ function fresh(project?: Project): ServiceDefinition {
     updated_at: 0,
   };
 }
-export function ServiceBadge({ state }: { state?: ServiceState }) {
+export function ServiceBadge({
+  state,
+  compact = false,
+  unavailable = false,
+}: {
+  state?: ServiceState;
+  compact?: boolean;
+  unavailable?: boolean;
+}) {
+  if (unavailable)
+    return (
+      <span className="service-badge state-unknown" title={t('服务状态暂不可用。')}>
+        <RunStateIcon state="UNKNOWN" />
+        {t('状态不可用')}
+      </span>
+    );
+  const label = serviceStateLabel(state);
   return (
-    <span className={'service-badge state-' + (state || 'STOPPED').toLowerCase()}>
-      <span className="status-dot" />
-      {serviceStateLabel(state)}
+    <span
+      className={'service-badge state-' + (state || 'STOPPED').toLowerCase()}
+      title={compact ? label : undefined}
+    >
+      <RunStateIcon key={state} state={state} />
+      {compact ? serviceStateLabel(state, true) : label}
     </span>
   );
 }
 
 export default function ServicesPage({
-  navigation,
+  scan,
+  searchRef,
+  quickTarget,
   navigationRequest,
   navigationHandled,
   projects,
@@ -150,10 +187,13 @@ export default function ServicesPage({
   inspectPort,
   showAllServices,
   openIntegrations,
+  onRun,
   report,
   notify,
 }: {
-  navigation: ReactNode;
+  searchRef: RefObject<HTMLInputElement | null>;
+  scan: () => void;
+  quickTarget: QuickTarget | null;
   navigationRequest: MainNavigation | null;
   navigationHandled: (sequence: number) => void;
   projects: Project[];
@@ -173,17 +213,20 @@ export default function ServicesPage({
   inspectPort: (pid: number) => void;
   showAllServices: () => void;
   openIntegrations: () => void;
+  onRun: (run: ServiceRun, name: string) => void;
   report: (e: unknown) => void;
   notify: (s: string) => void;
 }) {
   const [services, setServices] = useState<ServiceView[]>([]);
   const [servicesLoaded, setServicesLoaded] = useState(false);
-  const [selected, setSelected] = useState(portServiceId || '');
+  const [selected, setSelected] = useState(quickTarget?.id || portServiceId || '');
+  const pendingQuick = useRef(quickTarget?.start || quickTarget?.restartRunId ? quickTarget : null);
   const [filter, setFilter] = useState(projectId);
   const [query, setQuery] = useState('');
   const [launchableOpen, setLaunchableOpen] = useState<boolean | null>(null);
   const [editing, setEditing] = useState<ServiceDefinition | null>(null);
   const [archive, setArchive] = useState<ServiceDefinition | null>(null);
+  const [preparing, setPreparing] = useState('');
   const [confirmation, setConfirmation] = useState<ServiceActionPreview | null>(null);
   const [externalStop, setExternalStop] = useState<StopPreview | null>(null);
   const [externalSetup, setExternalSetup] = useState<ExternalServiceConfiguration | null>(null);
@@ -195,6 +238,8 @@ export default function ServicesPage({
     null,
   );
   const [runChoice, setRunChoice] = useState('latest');
+  const [expandedLog, setExpandedLog] = useState(quickTarget?.logs ? quickTarget.id : '');
+  const logToggle = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [copyingDiagnostic, setCopyingDiagnostic] = useState(false);
   const [favoriteBusy, setFavoriteBusy] = useState('');
@@ -325,13 +370,7 @@ export default function ServicesPage({
           if (!target) throw new Error(t('服务配置已不存在，请重新选择。'));
           if (isLaunchable(target)) setLaunchableOpen(true);
           setSelected(destination.id);
-          if (destination.action)
-            setConfirmation(
-              await call<ServiceActionPreview>('prepare_service_action', {
-                id: destination.id,
-                action: destination.action,
-              }),
-            );
+          if (destination.action) await prepare(destination.action, target);
         } else if (request.destination.kind === 'external') {
           await refreshPorts();
           setSelected(`external:${request.destination.pid}`);
@@ -400,15 +439,39 @@ export default function ServicesPage({
     else needsAttention.push(service);
   }
   const showLaunchable = launchableOpen ?? !!query.trim();
-  const pending = pendingServiceDrafts(drafts, services, query);
+  const pending = servicesLoaded ? pendingServiceDrafts(drafts, services, query) : [];
   const { primaryDrafts, otherDrafts } = groupServiceDrafts(
     pending,
     drafts,
     draftProject?.canonical_path,
   );
   const firstDraft = primaryDrafts[0] ?? otherDrafts[0];
-  const keyOf = (draft: ServiceDraft) => 'draft:' + draft.definition.working_directory;
   const view = visible.find((v) => v.definition.id === selected);
+  const feedback = view && !fetchError ? runFeedback(view) : null;
+  const currentRun = view?.current_run;
+  const lostReadiness = !!feedback && currentRun?.state === 'RUNNING' && !!currentRun.ready_at;
+  const runError =
+    lostReadiness && currentRun?.error === '就绪检查暂未通过' ? null : currentRun?.error;
+  const commandFacts = view && (
+    <>
+      <div className="command-fact">
+        <dt>{t('启动命令')}</dt>
+        <dd>
+          <code>
+            {view.definition.shell_mode ? '/bin/zsh -lc ' : ''}
+            {view.definition.executable}{' '}
+            {view.definition.args.map((a) => JSON.stringify(a)).join(' ')}
+          </code>
+        </dd>
+      </div>
+      <div className="command-fact">
+        <dt>{t('工作目录')}</dt>
+        <dd>
+          <code>{view.definition.working_directory}</code>
+        </dd>
+      </div>
+    </>
+  );
   const runFailed = view?.current_run?.state === 'CRASHED';
   const viewExternalChoices = view
     ? externalServiceChoices(ports, view.definition.project_id, portsAvailable)
@@ -438,12 +501,23 @@ export default function ServicesPage({
     servicesLoaded &&
     !services.some((service) => service.definition.id === portServiceId);
   useEffect(() => {
-    if (!servicesLoaded || missingPortService) return;
+    if (!servicesLoaded || missingPortService || (loadingDrafts && selected.startsWith('draft:')))
+      return;
     if (!view && !draft && !externalView) setSelected(firstSelection);
-  }, [missingPortService, servicesLoaded, view, draft, externalView, firstSelection]);
+  }, [
+    missingPortService,
+    servicesLoaded,
+    loadingDrafts,
+    selected,
+    view,
+    draft,
+    externalView,
+    firstSelection,
+  ]);
   useEffect(() => {
     setRunChoice('latest');
     setHistory([]);
+    setExpandedLog((previous) => (previous === selected ? previous : ''));
   }, [selected]);
   useEffect(() => {
     if (!view || disabled) return;
@@ -472,6 +546,24 @@ export default function ServicesPage({
     runChoice === 'latest'
       ? view?.current_run
       : history.find((r) => r.id === runChoice && r.service_id === selected);
+  const logFocused = !!view && !draft && !externalView && expandedLog === view.definition.id;
+  useEffect(() => {
+    if (!logFocused) return;
+    function handleEscape(event: KeyboardEvent) {
+      if (
+        event.key !== 'Escape' ||
+        event.isComposing ||
+        event.defaultPrevented ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      event.preventDefault();
+      setExpandedLog('');
+      logToggle.current?.focus();
+    }
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [logFocused]);
   function selectSavedService(id: string) {
     setSelected(id);
     if (services.some((service) => service.definition.id === id && isLaunchable(service)))
@@ -480,19 +572,69 @@ export default function ServicesPage({
   async function prepare(action: 'start' | 'restart' | 'force_stop', target = view) {
     if (!target) return;
     setBusy(true);
+    setPreparing(target.definition.id);
     try {
-      setConfirmation(
-        await call<ServiceActionPreview>('prepare_service_action', {
-          id: target.definition.id,
-          action,
-        }),
-      );
+      const preview = await call<ServiceActionPreview>('prepare_service_action', {
+        id: target.definition.id,
+        action,
+      });
+      if (action === 'restart' && !matchesRestartTarget(target, preview)) {
+        report(t('运行实例已变化，请重新选择。'));
+        return;
+      }
+      setConfirmation(preview);
     } catch (e) {
       report(e);
     } finally {
+      setPreparing('');
       setBusy(false);
     }
   }
+  useEffect(() => {
+    if (!pendingQuick.current) return;
+    if (
+      navigationRequest ||
+      fetchError ||
+      selected !== pendingQuick.current.id ||
+      editing ||
+      confirmation
+    ) {
+      pendingQuick.current = null;
+      return;
+    }
+    if (disabled || busy || !servicesLoaded) return;
+    const { id, restartRunId } = pendingQuick.current;
+    pendingQuick.current = null;
+    const target = services.find(
+      (s) => s.definition.id === id && s.definition.project_id === projectId,
+    );
+    if (!target) {
+      report(t('服务配置已不存在，请重新选择。'));
+      return;
+    }
+    if (restartRunId) {
+      if (
+        target.current_run?.id !== restartRunId ||
+        !['RUNNING', 'READY'].includes(target.current_run.state)
+      ) {
+        report(t('运行实例已变化，请重新选择。'));
+        return;
+      }
+      void prepare('restart', target);
+    } else if (!active(target.current_run?.state)) void prepare('start', target);
+  }, [
+    disabled,
+    busy,
+    servicesLoaded,
+    services,
+    projectId,
+    fetchError,
+    report,
+    navigationRequest,
+    selected,
+    editing,
+    confirmation,
+  ]);
   async function copyFailureForAi(target: ServiceView) {
     setCopyingDiagnostic(true);
     try {
@@ -539,12 +681,26 @@ export default function ServicesPage({
       report(error);
     }
   }
+  function showRun(run: ServiceRun, name: string) {
+    // A pending read from before the action must not restore the previous badge.
+    serviceVersion.current++;
+    setServices((values) =>
+      values.map((value) =>
+        value.definition.id === run.service_id ? { ...value, current_run: run } : value,
+      ),
+    );
+    onRun(run, name);
+  }
+
   async function stop(target: ServiceView) {
     if (!target.current_run) return;
     setBusy(true);
     try {
-      await call('stop_service', { id: target.definition.id, runId: target.current_run.id });
-      notify(t('已请求正常停止，请以进程组实际退出状态为准'));
+      const run = await call<ServiceRun>('stop_service', {
+        id: target.definition.id,
+        runId: target.current_run.id,
+      });
+      showRun(run, target.definition.name);
       await refresh();
     } catch (e) {
       report(e);
@@ -576,7 +732,7 @@ export default function ServicesPage({
         pid,
       });
       if (current.handoff_supported === false) {
-        throw new Error(t('当前后台不支持切换托管；可先查看已有配置，更新 Core 后再预览。'));
+        throw new Error(t('当前本地引擎不支持切换托管；可先查看已有配置，更新 DevNook 后再预览。'));
       }
       const preview = await call<ExternalServiceHandoffPreview>(
         'prepare_external_service_handoff',
@@ -619,7 +775,7 @@ export default function ServicesPage({
       setFilter(saved.project_id);
       setServices((values) => [...values, { definition: saved, current_run: null }]);
       if (!handoffSupported) {
-        notify(t('配置已保存，旧服务继续运行；当前后台版本不支持一键切换托管'));
+        notify(t('配置已保存，旧服务继续运行；当前本地引擎版本不支持一键切换托管'));
         await refresh();
         return;
       }
@@ -741,7 +897,7 @@ export default function ServicesPage({
               </span>
               <strong title={titleText}>{titleText}</strong>
             </span>
-            <ServiceBadge state={state} />
+            <ServiceBadge state={state} compact unavailable={!!fetchError} />
           </span>
           <span className="service-row-meta">
             <span className="service-project" title={subtitleText}>
@@ -764,7 +920,9 @@ export default function ServicesPage({
               } else void prepare('start', service);
             }}
           >
-            {isActive ? (
+            {preparing === definition.id ? (
+              <LoaderCircle className="spin" size={11} />
+            ) : isActive ? (
               <Square size={10} fill="currentColor" />
             ) : canSwitch ? (
               <ArrowRightLeft size={11} />
@@ -829,55 +987,121 @@ export default function ServicesPage({
       </div>
     );
   }
+  const addService = () => setEditing(fresh(projects.find((p) => p.id === filter)));
+  function emptyDetails() {
+    const icon = <SquareTerminal size={32} strokeWidth={1.3} />;
+    if (disabled) return <p className="process-placeholder">{t('等待本地引擎就绪')}</p>;
+    if (fetchError || draftError)
+      return <p className="process-placeholder">{t('服务状态暂不可用。')}</p>;
+    if (loadingDrafts) return <Reading label={t('正在读取启动建议…')} />;
+    if (launchable.length)
+      return (
+        <EmptyState icon={icon} title={t('有可启动的服务')}>
+          <button className="button secondary" onClick={() => setLaunchableOpen(true)}>
+            {t('查看可启动服务')}
+          </button>
+        </EmptyState>
+      );
+    if (query.trim())
+      return (
+        <EmptyState icon={<Search size={28} />} title={t('没有匹配的服务')}>
+          <button
+            className="button secondary"
+            onClick={() => {
+              setQuery('');
+              setLaunchableOpen(null);
+              searchRef.current?.focus();
+            }}
+          >
+            {t('清空搜索')}
+          </button>
+        </EmptyState>
+      );
+    if (!projects.length) return <ProjectWelcome scan={scan} />;
+    return (
+      <EmptyState
+        icon={icon}
+        title={t('添加第一个服务')}
+        description={t('填写启动命令。保存配置后，再确认启动。')}
+      >
+        <button className="button secondary" disabled={busy} onClick={addService}>
+          <Plus size={15} />
+          {t('添加服务')}
+        </button>
+      </EmptyState>
+    );
+  }
+  if (
+    !disabled &&
+    !projects.length &&
+    !projectId &&
+    !returnToPorts &&
+    !services.length &&
+    !external.length &&
+    !fetchError &&
+    !portError &&
+    !busy &&
+    !editing &&
+    !assignment
+  ) {
+    if (!servicesLoaded) return <Reading label={t('正在读取服务…')} />;
+    return <ProjectWelcome scan={scan} />;
+  }
   return (
-    <section className="services-page">
-      <header className="service-management-header">
-        <div className="project-service-context">
-          {(project || returnToPorts) && (
+    <section className="services-page" data-log-focus={logFocused}>
+      {(project || returnToPorts) && (
+        <header className="service-management-header">
+          <div className="project-service-context">
             <button
-              className="icon-button"
+              className={project ? 'icon-button' : 'button secondary small'}
               aria-label={returnToPorts ? t('返回端口搜索结果') : t('返回项目列表')}
               title={returnToPorts ? t('返回端口搜索结果') : t('返回项目列表')}
               onClick={returnToPorts || back}
             >
               <ArrowLeft size={15} />
+              {!project && t('返回端口搜索结果')}
             </button>
-          )}
-          <h1 className="service-page-title" title={project?.canonical_path}>
-            {project?.name || t('服务管理')}
-          </h1>
-        </div>
-        {navigation}
-        {project && (
-          <div
-            className={`project-service-actions ${project.pages?.length ? 'with-project-pages' : ''}`}
-          >
-            <ProjectPagesMenu
-              project={project}
-              services={services.map((view) => view.definition)}
-              disabled={disabled}
-              manage={() => editProject(project)}
-              report={report}
-              notify={notify}
-            />
-            <button className="button secondary small" onClick={() => void launchProject(project)}>
-              <Code2 size={15} />
-              {t('打开 IDE')}
-            </button>
-            <button
-              className="icon-button"
-              aria-label={t('编辑项目资料')}
-              onClick={() => editProject(project)}
-            >
-              <Pencil size={15} />
-            </button>
+            {project && (
+              <h2 className="service-page-title" title={project.canonical_path}>
+                {project.name}
+              </h2>
+            )}
           </div>
-        )}
-      </header>
+          {project && (
+            <div
+              className={`project-service-actions ${project.pages?.length ? 'with-project-pages' : ''}`}
+            >
+              <ProjectPagesMenu
+                project={project}
+                services={services.map((view) => view.definition)}
+                disabled={disabled}
+                manage={() => editProject(project)}
+                report={report}
+                notify={notify}
+              />
+              <button
+                className="button secondary small"
+                onClick={() => void launchProject(project)}
+              >
+                <Code2 size={15} />
+                {t('打开 IDE')}
+              </button>
+              <button
+                className="icon-button"
+                aria-label={t('编辑项目资料')}
+                onClick={() => editProject(project)}
+              >
+                <Pencil size={15} />
+              </button>
+            </div>
+          )}
+        </header>
+      )}
       <div className="services-toolbar">
         <div className="search-field">
           <Search size={16} />
           <input
+            ref={logFocused ? undefined : searchRef}
             aria-label={t('搜索服务')}
             placeholder={t('搜索服务、进程、端口或工作目录…')}
             value={query}
@@ -919,7 +1143,7 @@ export default function ServicesPage({
         <button
           className="button primary"
           disabled={disabled || !projects.length}
-          onClick={() => setEditing(fresh(projects.find((p) => p.id === filter)))}
+          onClick={addService}
         >
           <Plus size={16} />
           {t('添加服务')}
@@ -951,32 +1175,15 @@ export default function ServicesPage({
             className={projectId ? 'port-list-header' : 'port-list-header service-section-heading'}
           >
             <span>{projectId ? t('服务配置') : t('运行中的托管服务')}</span>
-            <span>{projectId ? visible.length : running.length}</span>
+            <span>
+              {!servicesLoaded || fetchError ? '—' : projectId ? visible.length : running.length}
+            </span>
           </div>
           {loadingDrafts && (
             <p className="field-hint" role="status">
               {t('正在读取启动建议…')}
             </p>
           )}
-          {servicesLoaded &&
-            !loadingDrafts &&
-            !draftError &&
-            !fetchError &&
-            !visible.length &&
-            !pending.length &&
-            !external.length && (
-              <div className="service-empty">
-                <SquareTerminal size={29} strokeWidth={1.2} />
-                {query.trim() ? (
-                  <p>{t('没有匹配的服务')}</p>
-                ) : (
-                  <>
-                    <p>{!projects.length ? t('先扫描并导入一个项目') : t('暂无服务')}</p>
-                    <span>{t('可添加服务并填写启动命令。')}</span>
-                  </>
-                )}
-              </div>
-            )}
           {renderServiceRows(projectId ? visible : running)}
           {primaryDrafts.length > 0 && (
             <div className="port-list-header">
@@ -1084,7 +1291,7 @@ export default function ServicesPage({
               </div>
             </>
           )}
-          {project && (
+          {project && servicesLoaded && (
             <div className="service-ai-discover-card">
               <p className="service-ai-discover-hint">
                 {t('自动扫描有遗漏？让项目中的 AI 助手按目录与文档补全前后端服务配置。')}
@@ -1154,6 +1361,10 @@ export default function ServicesPage({
                 saved={(definition, values) => save(definition, values, true)}
               />
             </div>
+          ) : !servicesLoaded && !disabled ? (
+            <Reading label={t('正在读取服务…')} />
+          ) : !view && !missingPortService && !firstSelection ? (
+            emptyDetails()
           ) : !view ? (
             <div className="process-placeholder">
               <SquareTerminal size={35} strokeWidth={1.2} />
@@ -1174,23 +1385,38 @@ export default function ServicesPage({
             <>
               <div className="service-overview">
                 <div className="service-detail-heading">
-                  <div className="service-detail-title">
-                    <h2>{managedIdentity(view.definition).title}</h2>
-                    <ServiceBadge state={view.current_run?.state} />
-                    {view.current_run?.memory_rss_bytes ? (
-                      <span className="resource-chip" title={t('物理内存')}>
-                        <Cpu size={12} />
-                        {formatMemoryBytes(view.current_run.memory_rss_bytes)}
+                  <div className="managed-service-name">
+                    {!project && (
+                      <p className="service-identity">
+                        <Folder size={13} />
+                        {managedIdentity(view.definition).title}
+                      </p>
+                    )}
+                    <div className="service-detail-title">
+                      <h2>{view.definition.name}</h2>
+                      <span role="status" aria-atomic="true">
+                        <ServiceBadge state={view.current_run?.state} unavailable={!!fetchError} />
                       </span>
-                    ) : null}
-                    {view.current_run?.cpu_time_ms ? (
-                      <span className="resource-chip" title={t('CPU 耗时')}>
-                        <Clock size={12} />
-                        {formatCpuTime(view.current_run.cpu_time_ms)}
-                      </span>
-                    ) : null}
+                      {preparing === selected && (
+                        <span className="service-preparing" role="status">
+                          <LoaderCircle size={14} className="spin" />
+                          {t('正在生成确认预览…')}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="service-actions">
+                    <button
+                      type="button"
+                      ref={logToggle}
+                      className="button secondary small log-toggle"
+                      aria-expanded={logFocused}
+                      title={logFocused ? t('收起日志') + ' (Esc)' : t('放大日志')}
+                      onClick={() => setExpandedLog(logFocused ? '' : view.definition.id)}
+                    >
+                      {logFocused ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                      {logFocused ? t('收起日志') : t('放大日志')}
+                    </button>
                     {active(view.current_run?.state) && <ServiceBrowser browser={managedBrowser} />}
                     {active(view.current_run?.state) ? (
                       <>
@@ -1320,13 +1546,27 @@ export default function ServicesPage({
                     </ServiceOptions>
                   </div>
                 </div>
-                {!project && (
-                  <p className="service-identity">{managedIdentity(view.definition).qualifier}</p>
-                )}
                 <dl className="service-detail-facts">
+                  {feedback && (
+                    <div
+                      className="run-feedback"
+                      data-state={view.current_run?.state}
+                      data-readiness-lost={lostReadiness || undefined}
+                    >
+                      <dt>{t('最近运行')}</dt>
+                      <dd>
+                        <span key={view.current_run?.state}>{feedback.label}</span>
+                        {feedback.at != null && feedback.at > 0 && (
+                          <time title={date(feedback.at)}>
+                            {feedback.event} {runTime(feedback.at)}
+                          </time>
+                        )}
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt>{managedBrowser.webUi ? t('访问地址') : t('实际监听')}</dt>
-                    <dd>
+                    <dd className="managed-listening">
                       {managedBrowser.webUi ? (
                         <BrowserAddressField browser={managedBrowser} />
                       ) : (
@@ -1337,22 +1577,7 @@ export default function ServicesPage({
                       )}
                     </dd>
                   </div>
-                  <div>
-                    <dt>{t('启动命令')}</dt>
-                    <dd>
-                      <code>
-                        {view.definition.shell_mode ? '/bin/zsh -lc ' : ''}
-                        {view.definition.executable}{' '}
-                        {view.definition.args.map((a) => JSON.stringify(a)).join(' ')}
-                      </code>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{t('工作目录')}</dt>
-                    <dd>
-                      <code>{view.definition.working_directory}</code>
-                    </dd>
-                  </div>
+                  {commandFacts}
                 </dl>
                 {!active(view.current_run?.state) && viewExternalConflict && (
                   <p className="service-handoff-notice" role="status">
@@ -1380,19 +1605,12 @@ export default function ServicesPage({
                     {t('地址读取失败，请从更多菜单重试')}
                   </p>
                 )}
-                {portsAvailable &&
-                  !actualPorts(view.definition.id).length &&
-                  active(view.current_run?.state) && (
-                    <p className="field-hint">
-                      {t('进程存活或“已就绪”不一定代表已监听 TCP 端口。')}
-                    </p>
-                  )}
-                {(view.current_run?.error || runFailed) && (
-                  <div className="service-warning">
+                {(runError || runFailed) && (
+                  <div className="service-warning" data-state={view.current_run?.state}>
                     <CircleAlert size={16} aria-hidden="true" />
                     <div className="service-warning-body">
                       <div role="status">
-                        {view.current_run?.error && <div>{t(view.current_run.error)}</div>}
+                        {runError && <div>{t(runError)}</div>}
                         {runFailed && (
                           <div>{t('可先查看运行日志，再核对启动命令和工作目录。')}</div>
                         )}
@@ -1462,12 +1680,37 @@ export default function ServicesPage({
                   </div>
                 )}
                 <details className="service-runtime-details">
-                  <summary>{t('运行详情')}</summary>
+                  <summary>
+                    {t('运行详情')}
+                    <span className="service-resources">
+                      {' '}
+                      {view.current_run?.memory_rss_bytes ? (
+                        <span className="resource-chip" title={t('物理内存')}>
+                          <MemoryStick size={12} />
+                          {formatMemoryBytes(view.current_run.memory_rss_bytes)}
+                        </span>
+                      ) : null}
+                      {view.current_run?.cpu_time_ms ? (
+                        <span className="resource-chip" title={t('CPU 耗时')}>
+                          <Cpu size={12} />
+                          {formatCpuTime(view.current_run.cpu_time_ms)}
+                        </span>
+                      ) : null}
+                    </span>
+                  </summary>
+                  <dl className="service-detail-facts compact-command">{commandFacts}</dl>
                   {portsAvailable && <ListeningPorts bindings={actualPorts(view.definition.id)} />}
                   <p className="field-hint">
                     {view.definition.shell_mode ? t('Shell 模式') : t('直接执行')} ·{' '}
                     {view.definition.readiness.kind} {t('就绪检查')}
                   </p>
+                  {portsAvailable &&
+                    !actualPorts(view.definition.id).length &&
+                    active(view.current_run?.state) && (
+                      <p className="field-hint">
+                        {t('进程存活或“已就绪”不一定代表已监听 TCP 端口。')}
+                      </p>
+                    )}
                   <dl className="service-facts">
                     <div>
                       <dt>{t('PID / 进程组')}</dt>
@@ -1506,6 +1749,7 @@ export default function ServicesPage({
               </div>
               <RunLogPanel
                 key={selected}
+                searchRef={logFocused ? searchRef : undefined}
                 runId={chosenRun?.log_path ? chosenRun.id : undefined}
                 managedRun={chosenRun}
                 onClear={(run, invalidate) => setClearLog({ run, invalidate })}
@@ -1589,7 +1833,7 @@ export default function ServicesPage({
               t(externalSetup.draft.source) +
               (externalSetup.handoff_supported === false
                 ? t(
-                    '。当前后台版本支持保存独立配置，但不支持一键切换托管。请自行核对环境变量，原服务继续运行。',
+                    '。当前本地引擎版本支持保存独立配置，但不支持一键切换托管。请自行核对环境变量，原服务继续运行。',
                   )
                 : t(
                     '。保存只创建新配置，旧服务继续运行；随后可选择是否切换。环境变量需自行核对，IDE 调试会话不会迁移。',
@@ -1668,13 +1912,7 @@ export default function ServicesPage({
                 token: confirmation.token,
               });
               setConfirmation(null);
-              notify(
-                run.state === 'BLOCKED'
-                  ? t(run.error || '启动被阻断')
-                  : run.state === 'CRASHED'
-                    ? t('本次启动失败，请查看错误原因')
-                    : t('操作已提交，状态按实际进程更新'),
-              );
+              showRun(run, confirmation.service.name);
               setRunChoice('latest');
               await refresh();
             } catch (e) {

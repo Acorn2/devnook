@@ -53,6 +53,8 @@ export default function Select({
 
   function show(firstValue = selected && !selected.disabled ? selected.value : enabled[0]?.value) {
     if (unavailable) return;
+    // WebKit pointer clicks can leave keyboard events outside the open combobox.
+    trigger.current?.focus({ preventScroll: true });
     typeahead.current = { text: '', at: 0 };
     setActiveValue(firstValue ?? null);
     setPosition(null);

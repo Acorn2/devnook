@@ -78,13 +78,39 @@ pnpm build:cli
 
 默认数据目录 `~/Library/Application Support/com.devnook.desktop`，与桌面相同。独立 CLI 和应用内置 CLI 均可用 `--data-dir <absolute-path>` 或 `DEVNOOK_DATA_DIR` 连接隔离目录。没有修改全局 PATH、创建 CLI 符号链接或安装 LaunchAgent；可按需使用可执行文件的绝对路径。Debug GUI 支持相同环境变量，Release GUI 固定使用应用私有目录。
 
-### 通过 Skill 批量登记
+### 通过 Skill 登记单个项目
 
-从 [DevNook 的 GitHub 仓库](https://github.com/Acorn2/devnook) 获取整个 `skills/devnook-register` 目录，复制到客户端配置的 Skill 目录，例如 Codex 的 `~/.agents/skills/` 或已配置的 `~/.codex/skills/`。登记脚本需要 Node.js 20+。在新版桌面的「AI 集成 → AI 助手一键登记（Agent Skill）」可复制安装命令和对话示例。
+在桌面「AI 集成」或扫描弹窗的 AI 页安装内置 [devnook-register](../skills/devnook-register/SKILL.md)。目标仅限当前用户的 `~/.codex/skills/`、`~/.claude/skills/` 和 `~/.agents/skills/` 下的 devnook-register。安装不访问网络，不修改助手配置。版本与运行文件都匹配才显示已安装。链接、未知目录和较新版本不覆盖。更新前复核文件指纹，原目录通过原子交换保存在对应客户端目录的 devnook-backups 下。助手需要 Node.js 20+。
 
-使用 [`devnook-register`](../skills/devnook-register/SKILL.md) 只读盘点项目，把服务、依赖、启动方案和 HTML / 服务快捷页面整理成一份 JSON 清单。脚本先以 `--dry-run` 展示新增和更新，确认后用 `--apply` 登记并回读。重复登记复用对象 ID，保存配置不会启动服务。参数与示例见 [CLI 与清单字段](../skills/devnook-register/references/cli-and-schema.md)。
+助手使用 `--inspect` 核对已有配置和候选，再用 `--plan - --dry-run` 创建一次性预览。用户选择桌面确认时，助手在预览后停下。GUI 在页面可见期间查询摘要，展开具体项目时由 Core 重算差异并核对版本。确认只接受该预览的审阅凭据，不能携带另一份清单。保存和丢弃都会使原编号失效。预览过期、后台重启、清单被淘汰或数据变化时请重新预览。隐藏窗口暂停查询。
+
+终端模式仍支持经用户确认后用 `--apply --plan-id <plan_id>` 写入。编号 180 秒内一次有效，重复登记跳过不变项，不自动启动。参数与示例见 [CLI 与清单字段](../skills/devnook-register/references/cli-and-schema.md)。
 
 脚本可使用独立 CLI，也可自动发现系统或用户「应用程序」目录中带内置 CLI 标记的 DevNook。安装在其他位置时，可用 `--cli` 或 `DEVNOOK_CLI` 指向本机可执行文件的绝对路径。脚本跳过缺少标记的旧版应用包。
+
+新版 CLI 提供 `project inspect --path .`、`registration preview --file <file|->` 和 `registration apply --plan-id <plan_id> --yes`。CLI 与后台均需支持这三个操作。若后台不兼容，保留现有服务，待正常空闲退出后再使用新版。不要回退到逐项写入。部分失败时查看 JSON 中的 `completed`、`failed_step` 和 `remaining`，重新盘点和预览后再继续。
+
+### 指定多项目同步
+
+适用于已登记项目的服务补漏和修正。在「AI 集成 → 多项目同步」跨目录选择项目，把指令交给加载了 devnook-register 2.4.0 的助手。仅处理指令列出的项目。尚未登记的项目请先单独接入。
+
+1. 助手用 `--inspect-projects -` 从标准输入读取绝对路径数组，按已登记路径逐项盘点，跳过不可访问或未登记的路径。只读核对入口，不扫描共同父目录，不执行项目命令。
+2. 用 `--sync -` 提交[指定项目清单](../skills/devnook-register/references/cli-and-schema.md#指定项目同步)。`paths` 保留原路径，`plans` 按项目列出 `project.path`、`services` 和可选的 `review` 名称。每批最多 512 个路径，服务和待确认项合计最多 512 个，清单上限 240 KiB。CLI 使用 `registration preview --sync --file -`，仅投递桌面预览，不返回可用于写入的 `batch_id`。
+3. 新服务提供名称、运行类型和启动信息。更新服务必须带本项目的 ID 和当前版本，只能修正可执行文件、参数、工作目录、预期端口和就绪条件。仅提交 ID 和版本可标明已核实且保持原样。未提交的服务不计入保留数，也不会被删除。个人命名、环境和依赖保持原样。
+4. 有可保存项时，在「批量登记」打开预览。新增与更新按服务勾选，默认全不选。保留、待确认和受阻项不可写。确认后范围固定，逐服务核验目录和配置，保存后回读。版本变化时重新核实并预览。一次失败不影响其他服务。
+5. 暂停后当前服务可完成，继续时仅处理已选且未尝试的服务。预览或上次处理后 5 分钟内有效。过期或本地引擎重启后需重新盘点。丢弃剩余预览不撤销已保存的服务。
+
+### 目录批量接入
+
+选择「AI 集成 → 批量接入」并选取父目录。选择目录仅生成指令，发送前可以检查路径和范围。AI 助手需能访问目标目录，项目文件的处理方式取决于所用助手。桌面生成的批量指令默认在 DevNook 确认。
+
+1. Skill 2.4.0 使用 `--scan <root>` 获取候选，使用 `--offset 0 --limit 5` 分组核实已有配置、组件路径、草稿和入口证据。独立扫描沿用 Core 默认识别与剪枝规则，可能漏掉未声明或藏在剪枝子树内的项目。注意核对扫描警告和未纳入列表。
+2. 助手用 `--batch - --desktop` 提交 [JSON 批量清单](../skills/devnook-register/references/cli-and-schema.md#目录批量登记)。Core 再扫描并按真实路径核对，仅接受候选中的项目。每批最多 512 个项目、240 KiB。需要改动已有条目时阻止该项目，修正另走单项目流程。没有可新增项时助手只报告结果。
+3. 在「批量登记」查看批次，逐项核对差异。可登记项默认全选，搜索支持按名称或路径过滤，全选与取消全选只影响当前结果。确认按钮上的数量包含被过滤的已选项。确认后范围固定，不能追加项目。每项写入前核对目录身份与配置，写入后回读。失败不会阻止其余项目。
+4. 暂停、切页或隐藏窗口后，当前项目可完成，后续项目等待继续。返回「查看进度」核对结果。通信中断时刷新预览，以上次回执为准。继续时只处理已勾选且未尝试的项目。失败或部分保存的项目需核对已保存项并另行预览。丢弃后已保存的配置仍保留。
+5. 本地引擎在内存中保存最多 8 个桌面批次，预览生成后或每个项目处理后有效期 300 秒。预览过期、本地引擎重启或主动丢弃后需重新盘点。关闭已完成的批次可释放名额。
+
+桌面模式使用 CLI `registration preview --batch --desktop --file -`，只投递预览，助手没有写入编号。未指定桌面时也可选择对话内确认，脚本使用 `--batch - --dry-run`，明确确认后再用 `--apply --batch-id <batch_id>`。两种模式独立，同一清单只提交一次。旧版本不支持时不要自动降级写入。
 
 ## 托管后交给 AI 继续管理
 

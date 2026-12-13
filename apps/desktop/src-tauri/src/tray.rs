@@ -8,9 +8,9 @@ use tauri::{
 };
 
 const TRAY: &str = "devnook-tray";
-const PANEL_WIDTH: f64 = 356.0;
-const PANEL_MIN_HEIGHT: f64 = 80.0;
-const PANEL_MAX_HEIGHT: f64 = 520.0;
+const PANEL_WIDTH: f64 = 360.0;
+const PANEL_MIN_HEIGHT: f64 = 204.0;
+const PANEL_MAX_HEIGHT: f64 = 600.0;
 
 pub struct PanelHeight(Mutex<f64>);
 
@@ -325,7 +325,7 @@ mod tests {
                         scale,
                         280.0,
                     );
-                    assert_eq!(frame.width, PANEL_WIDTH * scale);
+                    assert_eq!(frame.width, 360.0 * scale);
                     assert_eq!(frame.height, 280.0 * scale);
                     assert!(frame.x >= area.x && frame.y >= area.y);
                     assert!(frame.x + frame.width <= area.x + area.width);
@@ -365,7 +365,7 @@ mod tests {
         assert!(requested_height(f64::NAN).is_err());
         assert!(requested_height(f64::INFINITY).is_err());
         assert_eq!(requested_height(10.0).unwrap(), PANEL_MIN_HEIGHT);
-        assert_eq!(requested_height(160.1).unwrap(), 161.0);
+        assert_eq!(requested_height(260.1).unwrap(), 261.0);
         assert_eq!(requested_height(1600.0).unwrap(), PANEL_MAX_HEIGHT);
         let area = Bounds {
             x: 0.0,
@@ -379,9 +379,9 @@ mod tests {
             width: 20.0,
             height: 24.0,
         };
-        let small = panel_frame(icon, area, 1.0, 144.0);
+        let small = panel_frame(icon, area, 1.0, 224.0);
         let large = panel_frame(icon, area, 1.0, 490.0);
-        assert_eq!(small.height, 144.0);
+        assert_eq!(small.height, 224.0);
         assert_eq!(large.height, 490.0);
         assert_eq!(small.x, large.x);
         assert_eq!(small.y, large.y);

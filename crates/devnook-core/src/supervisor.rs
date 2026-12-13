@@ -100,7 +100,19 @@ pub fn resolve_program(value: &str) -> Result<PathBuf, String> {
         .ok_or("可执行文件不存在或没有执行权限；请配置绝对路径或显式 Shell Mode".into())
 }
 
-pub fn validate(mut value: ServiceDefinition, core: &Core) -> Result<ServiceDefinition, String> {
+pub fn validate(value: ServiceDefinition, core: &Core) -> Result<ServiceDefinition, String> {
+    let project = core
+        .projects()?
+        .into_iter()
+        .find(|p| p.candidate.id == value.project_id)
+        .ok_or("所属项目不存在")?;
+    validate_for_root(value, Path::new(&project.candidate.canonical_path))
+}
+
+pub(crate) fn validate_for_root(
+    mut value: ServiceDefinition,
+    root: &Path,
+) -> Result<ServiceDefinition, String> {
     if value.name.trim().is_empty()
         || value.name.len() > 160
         || value.executable.trim().is_empty()
@@ -125,15 +137,10 @@ pub fn validate(mut value: ServiceDefinition, core: &Core) -> Result<ServiceDefi
     if value.shell_mode && !value.args.is_empty() {
         return Err("Shell Mode 请将完整命令填入命令框，参数列表留空".into());
     }
-    let project = core
-        .projects()?
-        .into_iter()
-        .find(|p| p.candidate.id == value.project_id)
-        .ok_or("所属项目不存在")?;
     let cwd = Path::new(&value.working_directory)
         .canonicalize()
         .map_err(|_| "工作目录不存在或不可访问")?;
-    if !cwd.is_dir() || !cwd.starts_with(&project.candidate.canonical_path) {
+    if !cwd.is_dir() || !cwd.starts_with(root) {
         return Err("工作目录必须位于所属项目中".into());
     }
     value.working_directory = cwd.to_string_lossy().into();
@@ -177,11 +184,15 @@ pub fn validate(mut value: ServiceDefinition, core: &Core) -> Result<ServiceDefi
                 .port
                 .filter(|p| *p > 0)
                 .ok_or("端口就绪检测需要有效端口")?;
-            value.expected_ports.push(port);
+            if !value.expected_ports.contains(&port) {
+                value.expected_ports.push(port);
+            }
         }
         ReadinessKind::Http => {
             let (address, _, _) = health::http_target(&value.readiness.url)?;
-            value.expected_ports.push(address.port());
+            if !value.expected_ports.contains(&address.port()) {
+                value.expected_ports.push(address.port());
+            }
         }
         ReadinessKind::LogPhrase
             if value.readiness.phrase.is_empty()

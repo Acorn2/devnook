@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Check,
   CircleAlert,
+  ChevronRight,
+  Ellipsis,
   Globe,
+  Radio,
+  Power,
   LoaderCircle,
   Network,
   Play,
@@ -20,24 +24,33 @@ import { dateLocale, t } from './i18n';
 import {
   filterTrayGroups,
   reconcileTrayGroups,
+  scopeTrayGroups,
   trayBrowserShortcut,
   trayCopyableEndpoint,
-  trayEntryPorts,
+  trayPortList,
   trayEntryStatus,
   trayGroups,
+  traySections,
   traySummary,
   type MainDestination,
   type TrayEntry,
   type TrayGroup,
+  type TrayScope,
 } from './TrayPresentation';
-import { serviceStateLabel } from './ServicePresentation';
-import { projectColor } from './ColorLabels';
+import { highlightTextParts, serviceStateLabel } from './ServicePresentation';
+import { RunStateIcon } from './RunActivity';
 import { useWindowVisible } from './WindowVisibility';
 import type { BrowserAddress, BrowserShortcut, PortBinding, Project, ServiceView } from './types';
 import './tray.css';
 
 type Snapshot = { portsAvailable: boolean; shortcuts: BrowserShortcut[]; time: Date };
-type Session = { groups: TrayGroup[]; autoSearch: boolean };
+const scopes: { id: TrayScope; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'running', label: '运行中' },
+  { id: 'attention', label: '异常' },
+  { id: 'external', label: '外部' },
+  { id: 'favorites', label: '已收藏' },
+];
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export default function TrayPanel() {
@@ -48,14 +61,18 @@ export default function TrayPanel() {
   const scroll = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
-  const toolbar = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLDetailsElement>(null);
+  const otherSection = useRef<HTMLElement>(null);
+  const beforeSearch = useRef<{ scope: TrayScope; top: number } | null>(null);
   const heightLocked = useRef(false);
   const requestedHeight = useRef(0);
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<TrayGroup[] | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [dataReady, setDataReady] = useState(false);
   const [query, setQuery] = useState('');
-  const [searchRequested, setSearchRequested] = useState(false);
+  const [scope, setScope] = useState<TrayScope>('all');
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [showOther, setShowOther] = useState(false);
   const [scrollHints, setScrollHints] = useState({ above: false, below: false });
   const [error, setError] = useState('');
   const [portError, setPortError] = useState('');
@@ -67,7 +84,26 @@ export default function TrayPanel() {
   const actionPending = useRef(false);
   const report = useCallback((error: unknown) => setActionError(message(error)), []);
   useAppearance(report);
-  const showSearch = !!session?.autoSearch || searchRequested;
+  const clearSearch = useCallback(() => {
+    setQuery('');
+    if (beforeSearch.current) setScope(beforeSearch.current.scope);
+    search.current?.focus({ preventScroll: true });
+  }, []);
+  const changeQuery = (value: string) => {
+    if (!value.trim() && query.trim()) {
+      clearSearch();
+      return;
+    }
+    if (value.trim() && !query.trim()) {
+      beforeSearch.current = { scope, top: scroll.current?.scrollTop ?? 0 };
+      setScope('all');
+    }
+    setQuery(value);
+  };
+  const changeScope = (id: TrayScope) => {
+    if (scope !== id) beforeSearch.current = null;
+    setScope(id);
+  };
 
   const updateScrollHints = useCallback(() => {
     const element = scroll.current;
@@ -83,52 +119,132 @@ export default function TrayPanel() {
     document.documentElement.classList.add('tray-document');
     return () => document.documentElement.classList.remove('tray-document');
   }, []);
-  useEffect(() => {
-    if (!visible) return;
+  useLayoutEffect(() => {
+    if (visible) {
+      search.current?.focus({ preventScroll: true });
+      return;
+    }
+    // Clear the previous session before the next visible frame can lock its height.
     heightLocked.current = false;
     requestedHeight.current = 0;
+    setDataReady(false);
+    setError('');
+    setActionError('');
     setSession(null);
     setSnapshot(null);
+    beforeSearch.current = null;
     setQuery('');
-    setSearchRequested(false);
-    if (scroll.current) scroll.current.scrollTop = 0;
+    setScope('all');
+    setCollapsed(new Set());
+    setShowOther(false);
+    setCopiedKey('');
+    setPortError('');
+    if (more.current) more.current.open = false;
   }, [visible]);
+  useLayoutEffect(() => {
+    if (!scroll.current) return;
+    scroll.current.scrollTop = query.trim() ? 0 : (beforeSearch.current?.top ?? 0);
+    if (!query.trim()) beforeSearch.current = null;
+    updateScrollHints();
+  }, [visible, query, scope, updateScrollHints]);
+  useLayoutEffect(() => {
+    // Reveal the newly expanded rows, keeping their disclosure visible for collapse.
+    if (showOther) otherSection.current?.scrollIntoView({ block: 'start' });
+  }, [showOther]);
   useEffect(() => {
     if (!visible || !native) return;
+    const closeMore = (event: Event) => {
+      if (more.current && !more.current.contains(event.target as Node)) more.current.open = false;
+    };
     const keyboard = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      const input = search.current;
+      // WebKit can end composition before delivering the IME's final keydown.
+      if (!input || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+      const key = event.key;
+      if (event.repeat && (key === 'Enter' || key === 'Escape')) {
         event.preventDefault();
-        void call('hide_tray').catch(report);
-      } else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') {
+        return;
+      }
+      const command = event.metaKey || event.ctrlKey;
+      const typing = document.activeElement === input;
+      if (key === 'Escape') {
         event.preventDefault();
-        setSearchRequested(true);
-        requestAnimationFrame(() => search.current?.focus());
-      } else if (
-        (event.key === 'ArrowDown' || event.key === 'ArrowUp') &&
-        !(event.target instanceof HTMLInputElement)
-      ) {
+        if (more.current?.open) {
+          more.current.open = false;
+          more.current.querySelector('summary')?.focus();
+        } else if (input.value) {
+          clearSearch();
+        } else void call('hide_tray').catch(report);
+        return;
+      }
+      if (command && key.toLowerCase() === 'f') {
+        event.preventDefault();
+        input.focus();
+        input.select();
+        return;
+      }
+      if (more.current?.open) return;
+      if (!typing && !command && !event.altKey && key.length === 1 && key !== ' ') {
+        // Redirect native text input, including the first character, to search.
+        input.focus();
+        return;
+      }
+      const row = document.activeElement?.closest<HTMLElement>('.tray-service');
+      if (row && key === 'Backspace' && !command && !event.altKey && input.value) {
+        input.focus({ preventScroll: true });
+        return;
+      }
+      if (key === 'ArrowDown' || key === 'ArrowUp') {
         const rows = [
-          ...(content.current?.querySelectorAll<HTMLButtonElement>('.tray-service-name') || []),
+          ...(content.current?.querySelectorAll<HTMLButtonElement>(
+            '.tray-service:not([inert] *) .tray-service-name:not(:disabled)',
+          ) || []),
         ];
         if (!rows.length) return;
         event.preventDefault();
-        const current = (document.activeElement as HTMLElement | null)
-          ?.closest('.tray-service')
-          ?.querySelector('.tray-service-name');
-        const index = rows.findIndex((row) => row === current);
+        const index = rows.findIndex((button) => row?.contains(button));
         const next =
-          index < 0
-            ? event.key === 'ArrowDown'
-              ? 0
-              : rows.length - 1
-            : (index + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
-        rows[next].focus({ preventScroll: true });
-        rows[next].scrollIntoView({ block: 'nearest' });
+          key === 'ArrowDown' ? (index + 1) % rows.length : (index < 0 ? rows.length : index) - 1;
+        const button = rows[next < 0 ? rows.length - 1 : next];
+        button.focus({ preventScroll: true });
+        button.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      const selected =
+        row ??
+        (typing && input.value.trim()
+          ? content.current?.querySelector<HTMLElement>('.tray-match')
+          : null);
+      if (!selected) return;
+      if (key === 'Enter' && (typing || command)) {
+        event.preventDefault();
+        selected
+          .querySelector<HTMLButtonElement>(
+            command ? '.tray-start, .tray-restart' : '.tray-service-name',
+          )
+          ?.click();
+      } else if (
+        command &&
+        key.toLowerCase() === 'c' &&
+        !(typing && input.selectionStart !== input.selectionEnd) &&
+        !window.getSelection()?.toString()
+      ) {
+        const port = selected.querySelector<HTMLButtonElement>('.tray-port:not(:disabled)');
+        if (port) {
+          event.preventDefault();
+          port.click();
+        }
       }
     };
+    document.addEventListener('pointerdown', closeMore);
+    document.addEventListener('focusin', closeMore);
     window.addEventListener('keydown', keyboard);
-    return () => window.removeEventListener('keydown', keyboard);
-  }, [visible, report]);
+    return () => {
+      window.removeEventListener('keydown', keyboard);
+      document.removeEventListener('pointerdown', closeMore);
+      document.removeEventListener('focusin', closeMore);
+    };
+  }, [visible, report, clearSearch]);
 
   useEffect(() => {
     if (!visible || !native) return;
@@ -153,12 +269,7 @@ export default function TrayPanel() {
         ]);
         if (!cancelled) {
           const current = trayGroups(projects, services, ports.value);
-          setSession((previous) => ({
-            groups: reconcileTrayGroups(previous?.groups || null, current),
-            autoSearch:
-              previous?.autoSearch ??
-              current.reduce((count, group) => count + group.entries.length, 0) > 12,
-          }));
+          setSession((previous) => reconcileTrayGroups(previous, current));
           setSnapshot({ portsAvailable: !ports.error, shortcuts, time: new Date() });
           setPortError(ports.error);
           setError('');
@@ -182,8 +293,10 @@ export default function TrayPanel() {
     };
   }, [visible, reload]);
 
-  useEffect(() => {
-    if (!visible || !native || !content.current || !footer.current) return;
+  // Keep the last native frame while loading. Only measure a result or an error.
+  const canMeasure = dataReady || !!error;
+  useLayoutEffect(() => {
+    if (!visible || !native || !canMeasure || !content.current || !footer.current) return;
     let frame = 0;
     const measure = () => {
       cancelAnimationFrame(frame);
@@ -193,8 +306,7 @@ export default function TrayPanel() {
         const height = Math.ceil(
           (header.current?.getBoundingClientRect().height || 0) +
             (content.current?.getBoundingClientRect().height || 0) +
-            (footer.current?.getBoundingClientRect().height || 0) +
-            (toolbar.current?.getBoundingClientRect().height || 0),
+            (footer.current?.getBoundingClientRect().height || 0),
         );
         if (!height) return;
         if (height !== requestedHeight.current) {
@@ -205,7 +317,7 @@ export default function TrayPanel() {
       });
     };
     const observer = new ResizeObserver(measure);
-    [header.current, content.current, footer.current, scroll.current, toolbar.current].forEach(
+    [header.current, content.current, footer.current, scroll.current].forEach(
       (element) => element && observer.observe(element),
     );
     measure();
@@ -213,7 +325,7 @@ export default function TrayPanel() {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [visible, dataReady, showSearch, report, updateScrollHints]);
+  }, [visible, dataReady, canMeasure, report, updateScrollHints]);
 
   async function navigate(destination?: MainDestination) {
     if (actionPending.current) return;
@@ -279,63 +391,50 @@ export default function TrayPanel() {
       report(error);
     }
   }
-  const allGroups = session?.groups || [];
-  const summary = traySummary(allGroups);
-  const groups = filterTrayGroups(allGroups, query);
+  const allGroups = session || [];
+  const searching = !!query.trim();
+  const keywords = searching ? query.trim().split(/\s+/) : [];
+  const matches = filterTrayGroups(allGroups, query);
+  const summary = traySummary(matches);
+  const groups = scopeTrayGroups(matches, scope);
+  const results = searching
+    ? groups.flatMap((group) => group.entries).filter((entry) => !entry.unavailable)
+    : [];
+  const firstMatch = results[0]?.key;
+  const { primary, favorites, other } =
+    !searching && scope === 'all'
+      ? traySections(groups)
+      : { primary: groups, favorites: [], other: [] };
+  const onlyOther = !primary.length && !favorites.length;
+  function toggleGroup(id: string) {
+    setCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
   const disabled = !!busy || !dataReady || !visible;
   const retry = () => setReload((value) => value + 1);
 
   return (
-    <main className="tray-panel" aria-label={t('DevNook 快捷面板')}>
+    <main className="tray-panel" data-visible={visible} aria-label={t('DevNook 快捷面板')}>
       <header className="tray-header" ref={header}>
         <div className="tray-brand">
-          <img
-            src="/devnook.svg"
-            width={16}
-            height={16}
-            alt=""
-            draggable={false}
-            className="tray-brand-mark"
-          />
+          <img src="/devnook.svg" width={18} height={18} alt="" draggable={false} />
           <strong>DevNook</strong>
-          <div className="tray-summary-pills" role="status">
-            {summary.attention > 0 && (
-              <span className="tray-pill tray-pill-danger">
-                {t('{{0}} 需关注', [summary.attention])}
-              </span>
-            )}
-            {summary.running > 0 && (
-              <span className="tray-pill tray-pill-success">
-                {t('{{0}} 运行中', [summary.running])}
-              </span>
-            )}
-            {summary.external > 0 && (
-              <span className="tray-pill tray-pill-cyan">
-                {t('{{0}} 外部', [summary.external])}
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="tray-header-actions">
-          <button
-            type="button"
-            className={`tray-icon ${showSearch ? 'active' : ''}`}
-            disabled={!native || !dataReady}
-            aria-label={t('搜索项目、服务或端口')}
-            aria-pressed={showSearch}
-            title={t('搜索项目、服务或端口') + ' (⌘F)'}
-            onClick={() => {
-              if (showSearch && !session?.autoSearch) {
-                setQuery('');
-                setSearchRequested(false);
-              } else {
-                setSearchRequested(true);
-                requestAnimationFrame(() => search.current?.focus());
-              }
-            }}
-          >
-            <Search size={13} />
-          </button>
+          <span className="tray-time">
+            {snapshot &&
+              !error &&
+              t('更新于 {{0}}', [
+                snapshot.time.toLocaleTimeString(dateLocale(), {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                  hour12: false,
+                }),
+              ])}
+          </span>
           <button
             type="button"
             className="tray-icon"
@@ -357,34 +456,56 @@ export default function TrayPanel() {
             <RefreshCw size={13} className={refreshing ? 'spin' : ''} />
           </button>
         </div>
-      </header>
-      {showSearch && (
-        <div className="tray-search" ref={toolbar}>
-          <Search size={12} aria-hidden="true" />
+        <div className="tray-search">
+          <Search size={15} aria-hidden="true" />
           <input
             ref={search}
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => changeQuery(event.target.value)}
             placeholder={t('搜索项目、服务或端口')}
             aria-label={t('搜索项目、服务或端口')}
             spellCheck={false}
           />
+          {searching && dataReady && (
+            <span className="tray-result-count" role="status">
+              {t('匹配 {{0}} 项', [results.length])}
+            </span>
+          )}
           {query ? (
-            <button
-              className="tray-icon"
-              aria-label={t('清除搜索')}
-              onClick={() => {
-                setQuery('');
-                search.current?.focus();
-              }}
-            >
+            <button className="tray-icon" aria-label={t('清除搜索')} onClick={clearSearch}>
               <X size={12} />
             </button>
           ) : (
             <kbd>⌘F</kbd>
           )}
         </div>
-      )}
+        <div className="tray-filters" role="group" aria-label={t('筛选服务')}>
+          {scopes.map(({ id, label }) => {
+            const count =
+              id === 'all' || id === 'favorites' || !dataReady
+                ? null
+                : id === 'external' && !snapshot?.portsAvailable
+                  ? '—'
+                  : summary[id];
+            return (
+              <button
+                type="button"
+                key={id}
+                data-scope={id}
+                aria-pressed={scope === id}
+                onClick={() => changeScope(id)}
+              >
+                <span>{t(label)}</span>
+                {count != null && (
+                  <span className="tray-count" data-positive={Number(count) > 0}>
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </header>
       <div
         className="tray-scroll-region"
         data-scroll-top={scrollHints.above || undefined}
@@ -398,7 +519,9 @@ export default function TrayPanel() {
               </p>
             ) : error ? (
               <div className="tray-empty" role="alert">
-                <strong>{t('后台未连接')}</strong>
+                <strong>
+                  {t(error.includes('协议版本不一致') ? '本地引擎版本不兼容' : '本地引擎不可用')}
+                </strong>
                 <span title={t(error)}>{t(error)}</span>
                 <button className="tray-inline-button" onClick={retry}>
                   {t('重新连接')}
@@ -411,176 +534,59 @@ export default function TrayPanel() {
               </div>
             ) : (
               <>
-                {groups.map((group) => (
-                  <section
-                    className={`tray-group ${group.compact ? 'tray-compact-group' : ''}`}
-                    key={group.id}
-                    data-color={projectColor(group.id)}
-                    aria-label={group.name}
-                  >
-                    {!group.compact && (
-                      <h2 title={group.name}>
-                        <span className="tray-group-dot" aria-hidden="true" />
-                        <span>{group.name}</span>
-                      </h2>
-                    )}
-                    {group.entries.map((entry, index) => {
-                      const unavailable = !!entry.unavailable;
-                      const canRestart =
-                        !unavailable &&
-                        !entry.external &&
-                        ['RUNNING', 'READY'].includes(entry.state || '');
-                      const canStart =
-                        !unavailable &&
-                        !entry.external &&
-                        (!entry.state || ['STOPPED', 'BLOCKED', 'CRASHED'].includes(entry.state));
-                      const canStop =
-                        !unavailable &&
-                        !entry.external &&
-                        !!entry.runId &&
-                        ['STARTING', 'RUNNING', 'READY'].includes(entry.state || '');
-                      const state =
-                        !snapshot.portsAvailable && entry.external
-                          ? 'unknown'
-                          : unavailable
-                            ? 'unavailable'
-                            : entry.external
-                              ? 'external'
-                              : (entry.state || 'STOPPED').toLowerCase();
-                      const ports = trayEntryPorts(entry);
-                      const copied = copiedKey === entry.key;
-                      const name = group.compact && index === 0 ? group.name : entry.name;
-                      const label = [group.name, entry.name, ports].filter(Boolean).join(' · ');
-                      const fullStatus =
-                        !snapshot.portsAvailable && entry.external
-                          ? t('端口状态未知')
-                          : unavailable
-                            ? t('已不可用')
-                            : entry.external
-                              ? t('外部启动 · 检测到监听')
-                              : serviceStateLabel(entry.state);
-                      const browser = snapshot.portsAvailable
-                        ? trayBrowserShortcut(entry, snapshot.shortcuts)
-                        : undefined;
-                      const copyable = snapshot.portsAvailable
-                        ? trayCopyableEndpoint(entry, browser)
-                        : null;
-                      const status =
-                        !snapshot.portsAvailable && entry.external
-                          ? t('待核验')
-                          : entry.external && group.compact && !unavailable
-                            ? t('外部')
-                            : trayEntryStatus(entry);
-                      return (
-                        <div
-                          className={`tray-service state-${state}`}
-                          key={entry.key}
-                          data-entry-key={entry.key}
-                        >
-                          <span className="tray-indicator" aria-hidden="true" />
-                          <button
-                            className="tray-service-name"
-                            aria-disabled={disabled || unavailable}
-                            onClick={() => {
-                              if (!disabled && !unavailable) void navigate(entry.destination);
-                            }}
-                            aria-label={t('查看 {{0}} 的详情与启停操作', [label])}
-                            title={[
-                              label,
-                              fullStatus,
-                              !snapshot.portsAvailable && t('端口状态未知'),
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          >
-                            <span className="tray-name-text">{name}</span>
-                            {status && <span className="tray-state">{status}</span>}
-                            {!snapshot.portsAvailable && <span className="tray-state">?</span>}
-                          </button>
-                          {ports && (
-                            <button
-                              type="button"
-                              className={`tray-port ${copied ? 'copied' : ''}`}
-                              disabled={!copyable || unavailable}
-                              title={
-                                copied
-                                  ? t('地址已复制')
-                                  : copyable
-                                    ? t('复制 {{0}}', [copyable])
-                                    : ports
-                              }
-                              aria-label={copyable ? t('复制 {{0}}', [copyable]) : ports}
-                              onClick={() => {
-                                if (copyable) void copyPort(entry.key, copyable);
-                              }}
-                            >
-                              {copied ? <Check size={10} /> : null}
-                              <span>{ports}</span>
-                            </button>
-                          )}
-                          <div className="tray-service-actions">
-                            {browser && (
-                              <button
-                                className="tray-icon tray-browser"
-                                disabled={disabled}
-                                title={t('打开浏览器')}
-                                aria-label={t('打开 {{0}} 的浏览器入口', [label])}
-                                onClick={() => void openBrowser(entry, browser)}
-                              >
-                                {busy === 'browser:' + entry.key ? (
-                                  <LoaderCircle size={13} className="spin" />
-                                ) : (
-                                  <Globe size={13} />
-                                )}
-                              </button>
-                            )}
-                            {(canStart || canRestart) && entry.destination.kind === 'managed' && (
-                              <button
-                                className={`tray-icon ${canRestart ? 'tray-restart' : 'tray-start'}`}
-                                disabled={disabled}
-                                title={t(canRestart ? '重启…' : '启动…')}
-                                aria-label={t(canRestart ? '确认重启 {{0}}' : '确认启动 {{0}}', [
-                                  label,
-                                ])}
-                                onClick={() =>
-                                  entry.destination.kind === 'managed' &&
-                                  void navigate({
-                                    ...entry.destination,
-                                    action: canRestart ? 'restart' : 'start',
-                                  })
-                                }
-                              >
-                                {canRestart ? <RotateCw size={13} /> : <Play size={13} />}
-                              </button>
-                            )}
-                            {canStop && (
-                              <button
-                                className="tray-icon tray-stop"
-                                disabled={disabled}
-                                title={t('正常停止')}
-                                aria-label={t('正常停止 {{0}}', [label])}
-                                onClick={() => void stop(entry)}
-                              >
-                                {busy === 'stop:' + entry.key ? (
-                                  <LoaderCircle size={13} className="spin" />
-                                ) : (
-                                  <Square size={10} fill="currentColor" strokeWidth={0} />
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                {primary.map((group) => renderGroup(group))}
+                {favorites.length > 0 && (
+                  <section className="tray-favorite-list">
+                    <h2>{t('收藏项目')}</h2>
+                    {favorites.map((group) => renderGroup(group, 'favorite:' + group.id))}
                   </section>
-                ))}
-                {!groups.length && (
-                  <p className="tray-empty">
-                    {query.trim() ? t('没有匹配的服务') : t('暂无快捷服务')}
-                    {!query.trim() && (
-                      <span>{t('运行中、异常及收藏项目的服务会显示在这里。')}</span>
+                )}
+                {onlyOther && other.map((group) => renderGroup(group))}
+                {!onlyOther && other.length > 0 && (
+                  <section className="tray-other" ref={otherSection}>
+                    <button
+                      className="tray-disclosure"
+                      aria-expanded={showOther}
+                      onClick={() => setShowOther(!showOther)}
+                    >
+                      <ChevronRight size={13} />
+                      <span>{t('其他已配置服务')}</span>
+                      <small>
+                        {other.reduce((total, group) => total + group.entries.length, 0)}
+                      </small>
+                    </button>
+                    {showOther && (
+                      <div className="tray-other-list">
+                        {other.map((group) => renderGroup(group, 'other:' + group.id))}
+                      </div>
                     )}
-                  </p>
+                  </section>
+                )}
+                {!groups.length && (
+                  <div className="tray-empty" role="status">
+                    {scope === 'external' && !snapshot.portsAvailable
+                      ? t('端口状态未知，暂无法列出外部服务')
+                      : searching || scope !== 'all'
+                        ? t('没有匹配的服务')
+                        : t('暂无快捷服务')}
+                    {searching && !matches.length ? (
+                      <button className="tray-inline-button" onClick={clearSearch}>
+                        {t('清除搜索')}
+                      </button>
+                    ) : (
+                      scope !== 'all' && (
+                        <button
+                          className="tray-inline-button"
+                          onClick={() => {
+                            changeScope('all');
+                            search.current?.focus();
+                          }}
+                        >
+                          {searching ? t('在全部服务中搜索') : t('查看全部服务')}
+                        </button>
+                      )
+                    )}
+                  </div>
                 )}
               </>
             )}
@@ -615,17 +621,281 @@ export default function TrayPanel() {
               {t('端口管理')}
             </span>
           </button>
+          <details className="tray-more" ref={more}>
+            <summary className="tray-icon" aria-label={t('更多操作')} title={t('更多操作')}>
+              <Ellipsis size={17} />
+            </summary>
+            <div className="tray-popover">
+              <div>
+                {t('查看详情')}
+                <kbd>↵</kbd>
+              </div>
+              <div>
+                {t('启动或重启…')}
+                <kbd>⌘ ↵</kbd>
+              </div>
+              <div>
+                {t('复制监听地址')}
+                <kbd>⌘ C</kbd>
+              </div>
+              <button
+                className="tray-menu-item tray-quit-item"
+                disabled={!native || !!busy}
+                title={t('退出应用后，已运行的服务将继续运行。')}
+                onClick={() => void call('quit_desktop').catch(report)}
+              >
+                <span className="tray-menu-label">
+                  <Power size={13} />
+                  {t('退出 DevNook')}
+                </span>
+                <kbd>⌘Q</kbd>
+              </button>
+            </div>
+          </details>
         </div>
-        <button
-          className="tray-menu-item tray-quit-item"
-          disabled={!native || !!busy}
-          title={t('退出应用后，已运行的服务将继续运行。')}
-          onClick={() => void call('quit_desktop').catch(report)}
-        >
-          <span>{t('退出 DevNook')}</span>
-          <kbd>⌘Q</kbd>
-        </button>
       </footer>
     </main>
+  );
+
+  function renderGroup(group: TrayGroup, groupKey = group.id) {
+    if (!snapshot) return null;
+    const compact = group.compact && (!searching || allGroups.length === 1);
+    const folded = !searching && collapsed.has(groupKey);
+    const totals = folded ? traySummary([group]) : null;
+    return (
+      <section
+        className={`tray-group ${compact ? 'tray-compact-group' : ''}`}
+        key={group.id}
+        aria-label={group.name}
+      >
+        {searching && !compact ? (
+          <h2 className="tray-result-project" title={group.name}>
+            <TrayName name={group.name} keywords={keywords} />
+          </h2>
+        ) : (
+          !compact && (
+            <h2>
+              <button
+                className="tray-disclosure"
+                title={group.name}
+                aria-expanded={!folded}
+                onClick={() => toggleGroup(groupKey)}
+              >
+                <ChevronRight size={13} />
+                <TrayName name={group.name} />
+                {totals && (
+                  <small>
+                    {totals.attention
+                      ? t('{{0}} 需关注', [totals.attention])
+                      : totals.running
+                        ? t('{{0}} 运行中', [totals.running])
+                        : totals.external
+                          ? t('{{0}} 外部', [totals.external])
+                          : group.entries.length}
+                  </small>
+                )}
+              </button>
+            </h2>
+          )
+        )}
+        <div className="tray-rows" inert={folded}>
+          <div>
+            {group.entries.map((entry, index) => {
+              const unavailable = !!entry.unavailable;
+              const canRestart =
+                !unavailable && !entry.external && ['RUNNING', 'READY'].includes(entry.state || '');
+              const canStart =
+                !unavailable &&
+                !entry.external &&
+                (!entry.state || ['STOPPED', 'BLOCKED', 'CRASHED'].includes(entry.state));
+              const canStop =
+                !unavailable &&
+                !entry.external &&
+                !!entry.runId &&
+                ['STARTING', 'RUNNING', 'READY'].includes(entry.state || '');
+              const state =
+                !snapshot.portsAvailable && entry.external
+                  ? 'unknown'
+                  : unavailable
+                    ? 'unavailable'
+                    : entry.external
+                      ? 'external'
+                      : (entry.state || 'STOPPED').toLowerCase();
+              const portList = trayPortList(entry);
+              const ports = portList.join(' · ');
+              const copied = copiedKey === entry.key;
+              const name = compact && index === 0 ? group.name : entry.name;
+              const qualifier = compact && entry.name !== name && !entry.nameKey ? entry.name : '';
+              const label = [group.name, entry.name, ports].filter(Boolean).join(' · ');
+              const fullStatus =
+                !snapshot.portsAvailable && entry.external
+                  ? t('端口状态未知')
+                  : unavailable
+                    ? t('已不可用')
+                    : entry.external
+                      ? t('外部启动 · 检测到监听')
+                      : serviceStateLabel(entry.state);
+              const browser = snapshot.portsAvailable
+                ? trayBrowserShortcut(entry, snapshot.shortcuts)
+                : undefined;
+              const copyable = snapshot.portsAvailable
+                ? trayCopyableEndpoint(entry, browser)
+                : null;
+              const status =
+                !snapshot.portsAvailable && entry.external
+                  ? t('待核验')
+                  : entry.external && compact && !unavailable
+                    ? t('外部')
+                    : trayEntryStatus(entry);
+              return (
+                <div
+                  data-state={state}
+                  className={`tray-service ${entry.key === firstMatch ? 'tray-match' : ''}`}
+                  key={entry.key}
+                  data-entry-key={entry.key}
+                >
+                  <button
+                    className="tray-service-name"
+                    disabled={disabled || unavailable}
+                    onClick={() => {
+                      if (!disabled && !unavailable) void navigate(entry.destination);
+                    }}
+                    aria-label={t('查看 {{0}} 的详情与启停操作', [label]) + ' · ' + fullStatus}
+                    title={[label, fullStatus, !snapshot.portsAvailable && t('端口状态未知')]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  >
+                    <span className="tray-indicator" key={state} aria-hidden="true">
+                      {state === 'external' ? (
+                        <Radio size={13} />
+                      ) : (
+                        <RunStateIcon
+                          state={state === 'unknown' || unavailable ? 'UNKNOWN' : entry.state}
+                        />
+                      )}
+                    </span>
+                    <TrayName name={name} keywords={keywords} />
+                    {qualifier && (
+                      <span className="tray-qualifier">
+                        <TrayName name={qualifier} tail={3} keywords={keywords} />
+                      </span>
+                    )}
+                    {status && state !== 'ready' && <span className="tray-state">{status}</span>}
+                  </button>
+                  {ports && (
+                    <button
+                      type="button"
+                      className={`tray-port ${copied ? 'copied' : ''}`}
+                      data-matched={!!entry.matchedPort || undefined}
+                      disabled={disabled || !copyable || unavailable}
+                      title={
+                        copied ? t('地址已复制') : copyable ? t('复制 {{0}}', [copyable]) : ports
+                      }
+                      aria-label={copyable ? t('复制 {{0}}', [copyable]) : ports}
+                      onClick={() => {
+                        if (copyable) void copyPort(entry.key, copyable);
+                      }}
+                    >
+                      <span>
+                        {entry.matchedPort ?? portList[0]}
+                        {portList.length > 1 ? ' +' + (portList.length - 1) : ''}
+                      </span>
+                      {copied && <Check size={13} aria-label={t('地址已复制')} />}
+                    </button>
+                  )}
+                  <div className="tray-service-actions">
+                    {browser && (
+                      <button
+                        className="tray-icon tray-browser"
+                        disabled={disabled}
+                        title={t('打开浏览器')}
+                        aria-label={t('打开 {{0}} 的浏览器入口', [label])}
+                        onClick={() => void openBrowser(entry, browser)}
+                      >
+                        {busy === 'browser:' + entry.key ? (
+                          <LoaderCircle size={13} className="spin" />
+                        ) : (
+                          <Globe size={13} />
+                        )}
+                      </button>
+                    )}
+                    {(canStart || canRestart) && entry.destination.kind === 'managed' && (
+                      <button
+                        className={`tray-icon ${canRestart ? 'tray-restart' : 'tray-start'}`}
+                        disabled={disabled}
+                        title={t(canRestart ? '重启…' : '启动…') + '  ⌘↵'}
+                        aria-label={t(canRestart ? '确认重启 {{0}}' : '确认启动 {{0}}', [label])}
+                        onClick={() =>
+                          entry.destination.kind === 'managed' &&
+                          void navigate({
+                            ...entry.destination,
+                            action: canRestart ? 'restart' : 'start',
+                          })
+                        }
+                      >
+                        {canRestart ? <RotateCw size={13} /> : <Play size={13} />}
+                      </button>
+                    )}
+                    {canStop && (
+                      <button
+                        className="tray-icon tray-stop"
+                        disabled={disabled}
+                        title={t('正常停止')}
+                        aria-label={t('正常停止 {{0}}', [label])}
+                        onClick={() => void stop(entry)}
+                      >
+                        {busy === 'stop:' + entry.key ? (
+                          <LoaderCircle size={13} className="spin" />
+                        ) : (
+                          <Square size={10} fill="currentColor" strokeWidth={0} />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+    );
+  }
+}
+
+function TrayName({
+  name,
+  tail = 6,
+  keywords = [],
+}: {
+  name: string;
+  tail?: number;
+  keywords?: string[];
+}) {
+  if (keywords.length) {
+    let parts = [{ text: name, match: false }];
+    for (const word of keywords) {
+      parts = parts.flatMap((part) => (part.match ? [part] : highlightTextParts(part.text, word)));
+    }
+    if (parts.some((part) => part.match)) {
+      return (
+        <span className="tray-name-text tray-highlight">
+          {parts.map((part, index) =>
+            part.match ? (
+              <mark key={index}>{part.text}</mark>
+            ) : (
+              <span key={index}>{part.text}</span>
+            ),
+          )}
+        </span>
+      );
+    }
+  }
+  const characters = Array.from(name);
+  if (characters.length <= tail * 3) return <span className="tray-name-text">{name}</span>;
+  return (
+    <span className="tray-name-text tray-long-name">
+      <span>{characters.slice(0, -tail).join('')}</span>
+      <span>{characters.slice(-tail).join('')}</span>
+    </span>
   );
 }

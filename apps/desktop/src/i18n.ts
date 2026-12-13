@@ -86,10 +86,31 @@ const messagePatterns = Object.entries(english)
     })),
   );
 
+// Keep native diagnostics intact for protocol checks. Only adapt known messages for display.
+const engineMessages = new Map([
+  [
+    '当前运行中的旧版后台 Core 暂不支持此功能，请先正常停止托管服务并退出旧版 DevNook 后重试',
+    '当前本地引擎版本过低，暂不支持此功能，请先正常停止托管服务并退出旧版 DevNook 后重试',
+  ],
+  [
+    '旧版后台 Core 暂不支持此操作。请用旧版正常停止托管服务，退出所有 DevNook 桌面应用和 CLI，等待后台空闲约 5 分钟后再打开新版。',
+    '旧版的本地引擎暂不支持此操作。请用旧版正常停止托管服务，退出所有 DevNook 桌面应用和 CLI，等待本地引擎空闲约 5 分钟后再打开新版。',
+  ],
+  ['Core 尚未启动', '本地引擎尚未启动'],
+  ['Core 连接失败', '无法连接本地引擎'],
+  ['无法启动后台 Core', '无法启动本地引擎'],
+  [
+    '后台 Core 启动超时，请检查数据目录或重建桌面应用',
+    '本地引擎启动超时，请检查数据目录或重建桌面应用',
+  ],
+  ['Core 协议版本不一致，请关闭旧版本后台 Core 后重试', '应用与正在运行的本地引擎版本不匹配。'],
+]);
+
 // Call only for application copy and diagnostics, never names, paths, commands,
 // category values, tokens, or raw logs. Parameters are inserted literally.
 export function t(source: string | null | undefined, values: readonly unknown[] = []): string {
   if (!source) return '';
+  source = engineMessages.get(source) ?? source;
   if (Object.prototype.hasOwnProperty.call(english, source))
     return interpolate(state.language === 'zh' ? source : english[source], values);
   const original = chinese.get(source);

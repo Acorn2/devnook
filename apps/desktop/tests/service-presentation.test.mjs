@@ -19,6 +19,8 @@ const i18nUrl = dataUrl(
 const { initializeLanguage } = await import(i18nUrl);
 const {
   serviceChoiceLabels,
+  workspaceProgress,
+  matchesRestartTarget,
   managedServiceIdentity,
   externalServiceIdentity,
   relativeServiceDirectory,
@@ -30,10 +32,14 @@ const {
   projectServiceDiscoveryPrompt,
   serviceFailureRepairPrompt,
   serviceIsActive,
+  serviceStateLabel,
+  runFeedback,
+  reconcileRunNotice,
   workspaceStopLabel,
   formatMemoryBytes,
   formatCpuTime,
   formatLogTimestamp,
+  logColumns,
   classifyLogStream,
   filterLogLines,
   highlightTextParts,
@@ -43,6 +49,8 @@ const {
   duplicateServiceDefinition,
   groupServiceDrafts,
   pendingServiceDrafts,
+  projectServiceItems,
+  projectServicePorts,
 } = await import(
   dataUrl(
     compile(await load('ServicePresentation.ts')).replace(
@@ -54,8 +62,112 @@ const {
 globalThis.localStorage = { getItem: () => null };
 initializeLanguage('zh-CN');
 
+test('runtime feedback distinguishes waiting for readiness, losing it and recovering', () => {
+  const definition = {
+    id: 'api',
+    project_id: 'store',
+    revision: 'v1',
+    readiness: { kind: 'PORT' },
+  };
+  const current = {
+    service_id: 'api',
+    project_id: 'store',
+    revision: 'v1',
+    state: 'RUNNING',
+    started_at: 10,
+  };
+  const message = (overrides) =>
+    runFeedback({ definition, current_run: { ...current, ...overrides } });
+  assert.deepEqual(message({}), { label: '等待端口检查通过', at: 10, event: '启动时间' });
+  assert.equal(message({ ready_at: 12 }).label, '此前已就绪，当前未通过检查');
+  assert.deepEqual(message({ state: 'READY', ready_at: 12 }), {
+    label: '端口检查通过',
+    at: 12,
+    event: '首次就绪',
+  });
+  assert.equal(message({ state: 'READY', revision: 'older' }).label, '就绪检查通过');
+  assert.equal(message({ service_id: 'other' }), null);
+  assert.equal(message({ project_id: 'other' }), null);
+  assert.equal(runFeedback({ definition, current_run: null }), null);
+});
+
+test('only the matching event supplies the timestamp and exit code zero is retained', () => {
+  const definition = { id: 'web', project_id: 'site' };
+  const message = (state, fields = {}) =>
+    runFeedback({
+      definition,
+      current_run: {
+        service_id: 'web',
+        project_id: 'site',
+        state,
+        started_at: 2,
+        ready_at: 4,
+        ...fields,
+      },
+    });
+  assert.equal(message('STARTING').at, 2);
+  assert.equal(message('STOPPING', { stop_requested_at_ms: 12345 }).at, 12);
+  assert.equal(message('STOPPING').at, null);
+  assert.equal(message('STOPPED', { stopped_at: 15, exit_code: 0 }).label, '退出码 0');
+  assert.equal(message('CRASHED', { exit_code: 1 }).label, '退出码 1');
+  assert.equal(message('BLOCKED', { stopped_at: 3 }).at, 3);
+  assert.equal(message('UNKNOWN').at, null);
+  assert.equal(serviceStateLabel('RUNNING', true), '未就绪');
+  assert.equal(serviceStateLabel('RUNNING'), '运行中 · 未就绪');
+  assert.notEqual(serviceStateLabel(undefined), serviceStateLabel('STOPPED'));
+});
+
+test('managed activity reflects only the matching run and clears when superseded or removed', () => {
+  const notice = {
+    runId: 'r1',
+    serviceId: 'api',
+    projectId: 'store',
+    name: 'API',
+    state: 'STARTING',
+  };
+  const view = {
+    definition: { id: 'api', project_id: 'store', name: 'API' },
+    current_run: { id: 'r1', service_id: 'api', project_id: 'store', state: 'READY' },
+  };
+  assert.equal(reconcileRunNotice(null, [view]), null);
+  assert.equal(reconcileRunNotice(notice, []), null);
+  assert.equal(reconcileRunNotice(notice, [{ ...view, current_run: null }]), null);
+  for (const change of [{ id: 'r2' }, { service_id: 'other' }, { project_id: 'other' }]) {
+    const replaced = { ...view, current_run: { ...view.current_run, ...change } };
+    assert.equal(reconcileRunNotice(notice, [replaced]), null);
+  }
+  for (const state of [
+    'RUNNING',
+    'READY',
+    'UNKNOWN',
+    'STOPPING',
+    'STOPPED',
+    'BLOCKED',
+    'CRASHED',
+  ]) {
+    const current = { ...view, current_run: { ...view.current_run, state } };
+    assert.deepEqual(reconcileRunNotice(notice, [current]), { ...notice, state });
+  }
+});
+
+test('a failed read cannot indicate readiness and a new snapshot can recover the notice', () => {
+  const notice = { runId: 'r1', serviceId: 'api', projectId: 'store', name: 'API', state: 'READY' };
+  const unavailable = reconcileRunNotice(notice, null);
+  assert.deepEqual(unavailable, { ...notice, state: null });
+  const view = {
+    definition: { id: 'api', project_id: 'store', name: 'Store API' },
+    current_run: { id: 'r1', service_id: 'api', project_id: 'store', state: 'CRASHED' },
+  };
+  const recovered = reconcileRunNotice(unavailable, [view]);
+  assert.deepEqual(recovered, { ...notice, name: 'Store API', state: 'CRASHED' });
+  assert.equal(reconcileRunNotice(recovered, [view]), recovered);
+});
+
 test('failed workspace rollback offers a stop retry after cancellation but not during rollback', () => {
-  assert.equal(workspaceStopLabel({ state: 'ROLLBACK_FAILED', cancel_requested: true }), '重新核对并重试停止…');
+  assert.equal(
+    workspaceStopLabel({ state: 'ROLLBACK_FAILED', cancel_requested: true }),
+    '重新核对并重试停止…',
+  );
   assert.equal(workspaceStopLabel({ state: 'STARTING', cancel_requested: false }), '取消并回滚');
   assert.equal(workspaceStopLabel({ state: 'READY', cancel_requested: false }), '停止本次运行');
   for (const state of ['STARTING', 'STOPPING', 'ROLLING_BACK', 'STOPPED']) {
@@ -334,6 +446,35 @@ test('formatLogTimestamp formats unix seconds to readable local HH:mm:ss without
   assert.equal(formatLogTimestamp(plainLine), plainLine);
 });
 
+test('runner log columns preserve spaces, empty output and literal tags inside messages', () => {
+  for (const line of [
+    '[1795187637] [stdout]   spaced  text [stderr]  ',
+    '[1795187637000] [stderr] Error: 服务[1]\tfailed',
+    '[09:03:08] [system] ',
+  ]) {
+    const formatted = formatLogTimestamp(line);
+    const parts = logColumns(formatted);
+    assert.ok(parts);
+    assert.equal(parts.time + parts.source + parts.message, formatted);
+  }
+  assert.equal(logColumns('plain message'), null);
+  assert.equal(logColumns('[09:03:08] [debug] unchanged'), null);
+  assert.equal(logColumns(' [09:03:08] [stdout] unchanged'), null);
+});
+
+test('stdout filtering excludes unmarked messages and preserves the order of matching lines', () => {
+  const lines = [
+    '[1795187637] [stdout] literal [stderr] in the message',
+    'plain output',
+    '[1795187638] [system] ready',
+    '[1795187639] [stderr] retry',
+    '[09:03:09] [stdout] resumed',
+  ];
+  assert.deepEqual(filterLogLines(lines, 'STDOUT'), [lines[0], lines[4]]);
+  assert.deepEqual(filterLogLines(lines, 'ALL'), lines);
+  assert.deepEqual(filterLogLines([], 'STDOUT'), []);
+});
+
 test('log stream classification, filtering, and keyword highlighting work safely without regex injection', () => {
   const lines = [
     '[1795187637] [system] 服务运行开始',
@@ -518,6 +659,8 @@ test('failure diagnostic prompt prioritizes stderr, redacts secrets, and guides 
   assert.ok(promptZh.includes('exit_code: 1'));
   assert.ok(promptZh.includes('最近错误日志片段（已优先提取 stderr）：'));
   assert.ok(promptZh.includes('--dry-run'));
+  assert.ok(promptZh.includes('--inspect'));
+  assert.ok(promptZh.includes('--apply --plan-id'));
   assert.ok(promptZh.includes('不要读取 .env'));
   assert.ok(!promptZh.includes('topsecret'));
 
@@ -562,6 +705,8 @@ test('projectServiceDiscoveryPrompt includes existing services to avoid duplicat
     ),
   );
   assert.ok(promptZh.includes('--dry-run'));
+  assert.ok(promptZh.includes('--inspect'));
+  assert.ok(promptZh.includes('--apply --plan-id'));
   assert.ok(promptZh.includes('不要读取 .env'));
 
   const emptyZh = projectServiceDiscoveryPrompt({ project: targetProject, services: [] });
@@ -573,6 +718,8 @@ test('projectServiceDiscoveryPrompt includes existing services to avoid duplicat
   assert.ok(promptEn.includes('Use devnook-register to complete the local service configurations'));
   assert.ok(promptEn.includes('Services already registered in DevNook'));
   assert.ok(promptEn.includes('--dry-run'));
+  assert.ok(promptEn.includes('--inspect'));
+  assert.ok(promptEn.includes('--apply --plan-id'));
   initializeLanguage('zh-CN');
 });
 
@@ -595,4 +742,134 @@ test('service pickers identify projects, duplicate names and configurations shar
   assert.notEqual(labels.get('a2'), labels.get('a3'));
   projects[1].name = 'Alpha';
   assert.match(serviceChoiceLabels(services, projects).get('b1'), / · \/b$/);
+});
+
+test('progress counts only matching plan instances and the exact reused run', () => {
+  const step = (id, workspace = 'plan', state = 'READY') => ({
+    definition: { id, project_id: 'project', name: id },
+    current_run: {
+      id: 'r-' + id,
+      service_id: id,
+      project_id: 'project',
+      workspace_run_id: workspace,
+      state,
+    },
+  });
+  const db = step('db', 'existing');
+  const api = step('api');
+  const worker = step('worker', 'plan', 'STARTING');
+  const plan = { id: 'plan', plan: [db, api, worker], reused_service_ids: ['db'] };
+  assert.deepEqual(workspaceProgress(plan, [db, worker, api]), {
+    total: 3,
+    ready: 2,
+    states: ['READY', 'READY', 'STARTING'],
+    waiting: 'worker',
+  });
+  const replacement = { ...db, current_run: { ...db.current_run, id: 'later' } };
+  const mismatch = step('api');
+  mismatch.current_run.project_id = 'different-project';
+  assert.deepEqual(
+    workspaceProgress(plan, [replacement, mismatch, step('worker', 'another-plan')]),
+    {
+      total: 3,
+      ready: 0,
+      states: [null, null, null],
+      waiting: 'db',
+    },
+  );
+  assert.equal(workspaceProgress(plan, [db, step('api', 'plan', 'CRASHED')]).ready, 1);
+  assert.equal(workspaceProgress(plan, [db, api, step('worker')]).waiting, undefined);
+});
+
+test('restart preview must still target the selected live instance', () => {
+  const service = { id: 'api', project_id: 'project' };
+  const run = {
+    id: 'first',
+    service_id: service.id,
+    project_id: service.project_id,
+    state: 'READY',
+  };
+  const target = { definition: service, current_run: run };
+  const preview = { action: 'restart', service, run };
+  assert.equal(matchesRestartTarget(target, preview), true);
+  for (const changed of [
+    null,
+    { ...run, id: 'second' },
+    { ...run, project_id: 'other' },
+    { ...run, state: 'STOPPED' },
+    { ...run, state: 'UNKNOWN' },
+  ]) {
+    assert.equal(matchesRestartTarget(target, { ...preview, run: changed }), false);
+  }
+});
+
+test('project badge counts configured entries plus actionable primary suggestions only', () => {
+  const root = '/Projects/store';
+  const draft = (name, dir, command = 'pnpm run dev') => ({
+    definition: {
+      project_id: 'shop',
+      name,
+      working_directory: dir,
+      executable: command ? 'pnpm' : '',
+    },
+    command,
+  });
+  const web = {
+    ...draft('web', root + '/web'),
+    workspace_launch: { working_directory: root, package_name: '@shop/web', script: 'dev' },
+  };
+  const api = draft('api', root + '/api');
+  const drafts = [web, api, draft('root', root), draft('placeholder', root + '/empty', '')];
+  const saved = [
+    {
+      definition: {
+        project_id: 'shop',
+        id: 'web-id',
+        name: 'Storefront',
+        executable: '/bin/pnpm',
+        working_directory: root,
+        args: ['--filter', '@shop/web', 'dev'],
+      },
+      current_run: { state: 'STOPPED' },
+    },
+    {
+      definition: {
+        project_id: 'shop',
+        id: 'job-id',
+        name: 'Importer',
+        executable: 'node',
+        working_directory: root + '/jobs',
+      },
+      current_run: { state: 'CRASHED' },
+    },
+  ];
+  assert.deepEqual(projectServiceItems(root, saved, drafts), [
+    { id: 'web-id', name: 'Storefront', draft: false, state: 'STOPPED' },
+    { id: 'job-id', name: 'Importer', draft: false, state: 'CRASHED' },
+    { id: 'draft:' + root + '/api', name: 'api', draft: true, state: undefined },
+  ]);
+  assert.deepEqual(projectServiceItems(root, [], [draft('blank', root, '')]), []);
+  assert.equal(
+    projectServiceItems(
+      root,
+      [],
+      [...drafts, { ...draft('FastAPI', root, 'python3 -m server'), independent_entrypoint: true }],
+    ).length,
+    3,
+  );
+});
+
+test('preview ports use verified service bindings only, independent of the project listener line', () => {
+  const entry = { service_id: 'api', source: 'DEVNOOK', process_kind: 'SERVICE', port: 3081 };
+  const byService = projectServicePorts([
+    entry,
+    entry,
+    { ...entry, port: 3082 },
+    { ...entry, source: 'OBSERVED', port: 8886 },
+    { ...entry, service_id: null, port: 8887 },
+    { ...entry, process_kind: 'UNKNOWN', port: 8888 },
+    { ...entry, process_kind: 'TOOL', port: 8889 },
+  ]);
+  assert.equal(byService.size, 1);
+  assert.deepEqual([...byService.get('api')], [3081, 3082]);
 });

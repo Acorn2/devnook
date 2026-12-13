@@ -14,7 +14,7 @@ function applyAppearance(appearance: Appearance) {
   root.style.colorScheme = appearance;
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', appearance === 'dark' ? '#0e1013' : '#f6f7f9');
+    ?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
   if (changed) {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => root.classList.remove('switching-appearance')),
@@ -100,7 +100,7 @@ export function AppearanceSettings({
         <Sun size={20} />
         <div>
           <h2 id="appearance-title">{t('界面外观')}</h2>
-          <p>{t('选择适合当前光线的工作环境。')}</p>
+          <p>{t('首次打开时使用系统配色。')}</p>
         </div>
       </div>
       <div className="appearance-options" role="group" aria-label={t('配色模式')}>
@@ -135,11 +135,11 @@ export function AppearanceSettings({
           </button>
         ))}
       </div>
-      <p className="appearance-hint" role="status">
-        {storageError
-          ? t('已切换外观，但当前无法保存选择；重新打开后可能恢复默认。')
-          : t('即时生效，自动记住选择。首次打开时使用系统配色。')}
-      </p>
+      {storageError && (
+        <p className="appearance-hint" role="alert">
+          {t('已切换外观，但当前无法保存选择；重新打开后可能恢复默认。')}
+        </p>
+      )}
     </section>
   );
 }

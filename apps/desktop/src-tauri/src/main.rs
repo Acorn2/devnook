@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use devnook_core::background_tasks::{self, Inventory, Source};
 use devnook_core::browser::{BrowserAddress, BrowserShortcut, BrowserTarget};
 use devnook_core::external_service::{
     ExternalServiceConfiguration, ExternalServiceHandoffPreview, ExternalStopOutcome,
@@ -8,6 +9,8 @@ use devnook_core::{access::*, ipc::CoreClient as Core, model::*, service_model::
 use std::sync::Arc;
 use tauri::{Manager, State};
 
+mod ai;
+mod quick_launch;
 mod tray;
 
 async fn run<T: Send + 'static>(
@@ -20,6 +23,29 @@ async fn run<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+async fn list_background_tasks(
+    window: tauri::WebviewWindow,
+    core: State<'_, Arc<Core>>,
+) -> Result<Inventory, String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    run(core, |c| c.background_tasks()).await
+}
+#[tauri::command]
+async fn reveal_background_task(
+    window: tauri::WebviewWindow,
+    source: Source,
+    file: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || background_tasks::reveal(source, &file))
+        .await
+        .map_err(|_| "unavailable".to_owned())?
+}
 #[tauri::command]
 async fn list_projects(core: State<'_, Arc<Core>>) -> Result<Vec<Project>, String> {
     run(core, |c| c.projects()).await
@@ -228,6 +254,16 @@ async fn list_services(core: State<'_, Arc<Core>>) -> Result<Vec<ServiceView>, S
     run(core, |c| c.services()).await
 }
 #[tauri::command]
+async fn project_service_drafts(
+    core: State<'_, Arc<Core>>,
+    project_ids: Vec<String>,
+) -> Result<
+    std::collections::BTreeMap<String, Option<Vec<devnook_core::service_drafts::ServiceDraft>>>,
+    String,
+> {
+    run(core, move |c| c.project_service_drafts(project_ids)).await
+}
+#[tauri::command]
 async fn service_drafts(
     core: State<'_, Arc<Core>>,
     project_id: String,
@@ -384,6 +420,13 @@ async fn workspace_history(
     run(core, move |c| c.workspace_history(&id)).await
 }
 #[tauri::command]
+async fn prepare_session_restore(
+    core: State<'_, Arc<Core>>,
+    entries: Vec<RestoreEntry>,
+) -> Result<WorkspacePreview, String> {
+    run(core, move |c| c.prepare_session_restore(entries)).await
+}
+#[tauri::command]
 async fn prepare_workspace_action(
     core: State<'_, Arc<Core>>,
     id: String,
@@ -479,6 +522,8 @@ fn main() {
             let core = Core::new_deferred(&directory, std::env::current_exe()?)
                 .map_err(std::io::Error::other)?;
             app.manage(Arc::new(core));
+            #[cfg(target_os = "macos")]
+            quick_launch::setup(app.handle());
             // Failure must leave the ordinary main window usable.
             if tray::setup(app).is_err() {
                 eprintln!("DevNook menu-bar access could not be initialized");
@@ -487,18 +532,33 @@ fn main() {
         })
         .on_window_event(tray::window_event)
         .invoke_handler(tauri::generate_handler![
+            ai::skill_status,
+            ai::install_skill,
+            ai::registration_batch_list,
+            ai::registration_batch_review,
+            ai::registration_batch_step,
+            ai::registration_batch_dismiss,
+            ai::registration_inbox,
+            ai::registration_review,
+            ai::registration_dismiss,
+            ai::registration_confirm,
             register_project,
             save_project_page,
             remove_project_page,
             open_project_page,
+            quick_launch::set_quick_launch_shortcut,
+            quick_launch::restore_quick_launch_window,
             tray::open_main_window,
             tray::take_main_navigation,
             tray::hide_tray,
             tray::resize_tray,
             tray::quit_desktop,
             system_language,
+            limit_background_animation,
             cli_executable_path,
             list_projects,
+            list_background_tasks,
+            reveal_background_task,
             get_settings,
             list_development_apps,
             inspect_development_app,
@@ -523,6 +583,7 @@ fn main() {
             open_service_browser,
             list_services,
             service_drafts,
+            project_service_drafts,
             external_service_configuration,
             prepare_external_service_stop,
             prepare_external_service_handoff,
@@ -540,6 +601,7 @@ fn main() {
             save_workspace,
             remove_workspace,
             workspace_history,
+            prepare_session_restore,
             prepare_workspace_action,
             confirm_workspace_action,
             agent_grants,
@@ -558,6 +620,21 @@ fn main() {
                 let _ = tray::show_main(app);
             }
         });
+}
+
+// UI-only hint. Keep power and thermal readings out of Core and persisted settings.
+#[tauri::command]
+fn limit_background_animation() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{NSProcessInfo, NSProcessInfoThermalState};
+        let info = NSProcessInfo::processInfo();
+        info.isLowPowerModeEnabled() || info.thermalState() >= NSProcessInfoThermalState::Serious
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 // Display preference only: this does not contact Core or alter system settings.

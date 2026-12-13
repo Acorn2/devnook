@@ -1,7 +1,16 @@
 import { t } from './i18n';
-import { useEffect, useRef, type ReactNode } from 'react';
-import { ArrowUpRight, Check, Copy, Folder, X } from 'lucide-react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { Copy, Folder, FolderSearch, LoaderCircle, ShieldCheck, X } from 'lucide-react';
 import { typeNames, type Candidate } from './types';
+
+export function Reading({ label }: { label: string }) {
+  return (
+    <div className="reading" role="status">
+      <LoaderCircle className="spin" size={17} aria-hidden="true" />
+      {label}
+    </div>
+  );
+}
 
 export function Modal({
   title,
@@ -10,6 +19,8 @@ export function Modal({
   close,
   wide = false,
   className = '',
+  headerActions,
+  busy = false,
 }: {
   title: string;
   subtitle?: string;
@@ -17,8 +28,12 @@ export function Modal({
   close: () => void;
   wide?: boolean;
   className?: string;
+  headerActions?: ReactNode;
+  busy?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const subtitleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -27,22 +42,31 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      aria-labelledby={titleId}
+      aria-describedby={subtitle ? subtitleId : undefined}
       className={`modal ${wide ? 'modal-wide' : ''} ${className}`}
       onCancel={(e) => {
         e.preventDefault();
-        close();
+        if (!busy) close();
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) close();
+        if (!busy && e.target === e.currentTarget) close();
       }}
     >
       <header className="modal-head">
         <div>
-          <h2>{title}</h2>
-          {subtitle && <p>{subtitle}</p>}
+          <h2 id={titleId}>{title}</h2>
+          {subtitle && <p id={subtitleId}>{subtitle}</p>}
         </div>
-        <button className="icon-button" aria-label={t('关闭对话框')} onClick={close}>
-          <X size={20} />
+        {headerActions}
+        <button
+          type="button"
+          className="icon-button"
+          disabled={busy}
+          aria-label={t('关闭对话框')}
+          onClick={close}
+        >
+          <X size={17} />
         </button>
       </header>
       {children}
@@ -91,64 +115,112 @@ export function Tags({ project }: { project: Candidate }) {
   );
 }
 
+function ProjectArtwork() {
+  const id = useId();
+  return (
+    <svg className="project-art" viewBox="0 0 248 156" aria-hidden="true">
+      <defs>
+        <linearGradient id={id + 'back'} x2="0" y2="1">
+          <stop stopColor="var(--folder-light)" />
+          <stop offset="1" stopColor="var(--primary)" />
+        </linearGradient>
+        <linearGradient id={id + 'front'} x2="0.2" y2="1">
+          <stop stopColor="var(--folder-light)" />
+          <stop offset="1" stopColor="var(--folder-ink)" />
+        </linearGradient>
+      </defs>
+      <g fill="var(--accent-line)">
+        <path d="M34 62q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8M199 28q0 11 11 11-11 0-11 11 0-11-11-11 11 0 11-11" />
+        <circle cx="53" cy="110" r="2.5" />
+        <circle cx="220" cy="84" r="2" />
+      </g>
+      <path
+        fill={`url(#${id}back)`}
+        d="M55 54Q55 44 65 44H96Q100 44 104 48L110 54H178Q188 54 188 64V119Q188 131 176 131H67Q55 131 55 119Z"
+      />
+      <g className="project-terminal">
+        <rect
+          x="79"
+          y="24"
+          width="98"
+          height="80"
+          rx="10"
+          fill="var(--folder-terminal)"
+          stroke="var(--folder-rim)"
+        />
+        <path d="M80 42h96" stroke="var(--highlight)" />
+        <g fill="var(--folder-light)">
+          <circle cx="89" cy="33" r="2" />
+          <circle cx="96" cy="33" r="2" />
+          <circle cx="103" cy="33" r="2" />
+        </g>
+        <path
+          d="M93 53l7 6-7 6m13 0h11"
+          fill="none"
+          stroke="var(--on-accent)"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </g>
+      <path
+        d="M51 86Q49 76 60 76H182Q193 76 191 87L186 123Q185 133 174 133H68Q57 133 56 122Z"
+        fill={`url(#${id}front)`}
+        stroke="var(--folder-rim)"
+      />
+      <path
+        d="M107 103l-5 5 5 5m10-12-5 14m10-12 5 5-5 5"
+        stroke="var(--on-accent)"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+        fill="none"
+        opacity=".8"
+      />
+      <g className="project-play">
+        <circle cx="176" cy="115" r="24" fill="var(--on-accent)" />
+        <path d="M170 105q0-2 2-1l16 10q2 1 0 2l-16 10q-2 1-2-1Z" fill="var(--primary)" />
+      </g>
+    </svg>
+  );
+}
+
+export function ProjectWelcome({ scan }: { scan: () => void }) {
+  return (
+    <section className="project-welcome">
+      <div>
+        <ProjectArtwork />
+        <h2>{t('从这里启动本地服务')}</h2>
+        <p>{t('导入项目后，不用打开 IDE 就能启动服务、看日志和查端口。')}</p>
+        <button type="button" className="button primary" onClick={scan}>
+          <FolderSearch size={17} />
+          {t('扫描项目')}
+        </button>
+        <small>
+          <ShieldCheck size={14} />
+          {t('只读扫描，预览后再导入。服务需单独确认启动。')}
+        </small>
+      </div>
+    </section>
+  );
+}
+
 export function EmptyState({
+  icon,
   title,
   description,
-  filtered,
-  scan,
-  disabled,
+  children,
 }: {
-  title?: string;
+  icon: ReactNode;
+  title: string;
   description?: string;
-  filtered: boolean;
-  scan: () => void;
-  disabled: boolean;
+  children?: ReactNode;
 }) {
   return (
     <section className="empty-state">
-      <div className="empty-art" aria-hidden="true">
-        <div className="art-grid" />
-        <div className="art-folder">
-          <Folder size={52} strokeWidth={1.2} />
-          <span className="art-code">{'{ }'}</span>
-        </div>
-        <div className="art-spark">
-          <ArrowUpRight size={19} />
-        </div>
-        <span className="art-dot dot-one" />
-        <span className="art-dot dot-two" />
-      </div>
-      <span className="eyebrow">YOUR NEXT IDEA STARTS HERE</span>
-      <h2>{title || (filtered ? t('没有找到匹配的项目') : t('给你的项目，一个安静的角落。'))}</h2>
-      <p>
-        {description ||
-          (filtered
-            ? t('试试其他关键词，或调整项目筛选条件。')
-            : t('扫描本地目录，把分散的项目整理到一起。\n下一次开始，只需打开 DevNook。'))}
-      </p>
-      {!filtered && (
-        <button className="button primary" onClick={scan} disabled={disabled}>
-          <Folder size={17} />
-          {t('扫描第一个项目')}
-          <ArrowUpRight size={16} />
-        </button>
-      )}
-      {!filtered && (
-        <div className="empty-notes">
-          <span>
-            <Check size={13} />
-            {t('只读扫描')}
-          </span>
-          <span>
-            <Check size={13} />
-            {t('数据留在本机')}
-          </span>
-          <span>
-            <Check size={13} />
-            {t('不改动项目')}
-          </span>
-        </div>
-      )}
+      {icon}
+      <h2>{title}</h2>
+      {description && <p>{description}</p>}
+      {children}
     </section>
   );
 }

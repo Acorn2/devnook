@@ -5,6 +5,7 @@ mod walk;
 
 pub(crate) use manifests::{pnpm_workspace_members, uvicorn_entrypoint};
 pub(crate) use purpose::{has_fastapi, node_script};
+pub(crate) use walk::hard_skip;
 
 use crate::model::{Candidate, ScanProgress};
 use serde_json::Value;

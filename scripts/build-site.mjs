@@ -13,7 +13,15 @@ const packageJson = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'
 if (release.version !== packageJson.version)
   throw new Error('Website and desktop versions must match');
 await mkdir(join(output, 'en'), { recursive: true });
-for (const filename of ['style.css', 'main.js', 'theme.js'])
+for (const filename of [
+  'style.css',
+  'scenarios.css',
+  'scenarios.js',
+  'launchpad.css',
+  'launchpad.js',
+  'main.js',
+  'theme.js',
+])
   await cp(join(source, filename), join(output, filename));
 await cp(join(source, 'assets'), join(output, 'assets'), { recursive: true });
 await writeFile(join(output, 'index.html'), renderPage('zh', release));

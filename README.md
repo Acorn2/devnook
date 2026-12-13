@@ -4,161 +4,137 @@
 
 <h1 align="center">DevNook</h1>
 
-<p align="center">macOS 上的本地项目与开发服务管理器。</p>
+<p align="center"><strong>给 Mac 开发者的开源本地开发工作台</strong></p>
+<p align="center">简体中文 · <a href="README.en.md">English</a> · <a href="https://acorn2.github.io/devnook/#try">在线体验</a> · <a href="#核心功能">全部功能</a> · <a href="#cli-与-ai-助手">AI 接入</a> · <a href="#快速开始">从源码运行</a> · <a href="LICENSE">MIT</a></p>
 
-<p align="center">
-  <strong>简体中文</strong> · <a href="README.en.md">English</a>
-</p>
+**DevNook 把代码项目、启动命令、运行日志和监听端口放在一个 Mac 应用里。** 扫描已有项目，或让 AI 助手整理服务配置。以后想跑某个项目，选中保存的启动方案，核对后确认，就能按依赖顺序启动数据库、API 和前端，无需先打开 IDE。
 
-<p align="center">
-  <a href="https://github.com/Acorn2/devnook/releases/latest"><img src="https://img.shields.io/github/v/release/Acorn2/devnook?color=blue&label=Release" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/Platform-macOS%2012%2B-black?logo=apple" alt="Platform" />
-  <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%7C%20Intel-teal" alt="Arch" />
-  <img src="https://img.shields.io/badge/Built%20with-Tauri%202%20%7C%20Rust%20%7C%20React%2019-orange" alt="Tech Stack" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License" /></a>
-</p>
+用菜单栏查看哪些服务还在运行，按端口反查项目。也可以从任意应用唤起快速启动，或找回以前设置的后台定时任务。
 
-<p align="center">
-  <a href="https://acorn2.github.io/devnook/">官网</a> ·
-  <a href="#核心功能">能做什么</a> ·
-  <a href="#实操演示">实操演示</a> ·
-  <a href="#快速开始">快速开始</a> ·
-  <a href="#cli-与-ai-助手">CLI / Agent Skill</a> ·
-  <a href="#文档">文档</a> ·
-  <a href="#后续方向">后续方向</a> ·
-  <a href="LICENSE">MIT License</a>
-</p>
+**下载 v0.1.12 · macOS 12+**　[Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg) · [发布说明与校验文件](https://github.com/Acorn2/devnook/releases/tag/v0.1.12)
 
-**找项目、开服务、查端口。** DevNook 把磁盘上的代码工程、常用编辑器、启动配置和运行状态放进一个桌面工作台。你可以导入已有项目，确认启动前后端服务，集中查看日志，或从占用端口找到对应进程和目录。
+[![模拟启动 PostgreSQL、Meridian API 和前端，逐个显示就绪状态、监听端口和日志](site/assets/launchpad-zh.gif)](https://acorn2.github.io/devnook/#try)
 
-[Apple Silicon DMG](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg) · [Intel Mac DMG](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg) · [v0.1.12 发布说明与校验文件](https://github.com/Acorn2/devnook/releases/tag/v0.1.12) · [从源码运行](#快速开始)
+*上图是官网模拟的启动流程，使用虚构项目。点击动图可以自己操作，网页不会执行命令。*
+
+## 为什么做 DevNook
+
+隔了两周再打开一个项目，可能得先找目录，翻 README，确认后端用哪个环境，再弄清是谁占了 3001。DevNook 把这些信息留在项目旁边。平时照常用喜欢的编辑器写代码，需要启动、查日志或停服务时，回到同一个入口。
+
+**v0.1.13 新增**　按 **⌃⌘K** 从任意应用唤起快速启动，逐项审阅 AI 提交的多项目配置，恢复开发现场，查找遗忘的定时任务。[查看发布说明](docs/releases/v0.1.13.md)
 
 ### 第一次用 DevNook
 
-1. 打开适合自己芯片的 DMG，将 DevNook 拖入「应用程序」。首次打开前可按发布说明核对 SHA256。
-2. 点击「扫描项目」，选择代码目录。在候选列表中只导入一个项目，例如 **Meridian Shop**。导入后会直接打开这个项目的服务页。
-3. 选择 **Meridian API**，核对命令与运行目录，保存配置，再审阅并确认启动。服务就绪后，在详情里查看请求日志和实际监听端口。
-
-![导入 Meridian Shop 后，在项目服务页核对 Meridian API 的启动命令](site/assets/launch-suggestions-dark-zh.png)
-
-遇到端口占用时，可以从实际监听找到托管服务，查看对应日志，然后返回原搜索结果。[观看端口排查短片](https://acorn2.github.io/devnook/#demo-ports)
-
-截图和短片展示 v0.1.12 的桌面界面，项目、监听与日志均为演示数据。
+1. 根据芯片核对 DMG 校验值，Apple Silicon 对照 `SHA256SUMS`，Intel 对照 `SHA256SUMS-x86_64`。将 DevNook 拖入「应用程序」。两个安装包均采用 ad-hoc 签名，尚未完成 Developer ID 签名和 Apple 公证，首次打开可能被系统阻止。[查看校验说明](docs/releases/v0.1.12.md)
+2. 点击「扫描项目」，选择代码目录，在候选列表中导入一个熟悉的项目。进入「服务」，核对建议的启动命令、工作目录和预期端口，保存配置。
+3. 确认启动，查看实际监听端口和日志。如果要一起启动多个服务，设置好依赖和就绪检查，在「服务管理 → 启动方案」保存组合。下次直接预览并确认。
 
 ## 核心功能
 
-### 项目从目录导入，按习惯整理
+### 项目管理
 
-选择代码目录，核对扫描候选、内部服务与共享组件，再勾选导入。同一仓库中的前后端可以保留在一个项目里，独立仓库也能单独选择。
+选择一个代码目录，预览扫描结果和子模块，只导入需要的项目。按名称、路径、技术栈、分类或监听状态筛选，给常用项目加星，也可以一次整理整个分类。
 
-![项目库中的分类、收藏、技术栈和实际监听](site/assets/projects-dark-zh.png)
-
-- 只有脚本或 HTML、缺少工程清单的轻量目录，也可以在「扫描项目」里显式登记。
-- 项目的「快捷页面」可以打开本地 HTML 报告，或访问已登记服务的子路径，例如 `/docs`。
-- 按名称、路径、技术栈、分类与服务监听状态查找项目，支持收藏与批量分类。
-- 紧凑列表、卡片和表格随时切换，分类分组可折叠，展示偏好在本机记住。
-- 用已安装的 VS Code、Cursor、JetBrains 等编辑器 / IDE 打开工程；可设置全局或项目默认应用，也可打开 Finder / Terminal。
-- 移除项目档案不会删除源码。扫描、导入和保存配置都不会运行项目命令。
+- 在卡片、紧凑列表和表格之间切换。为不同项目指定 VS Code、Cursor、JetBrains 等已安装应用，或直接打开终端、Finder 和 HTML 快捷页面。
+- 「服务」入口统计已配置服务和去重后的待配置建议。悬停或用键盘聚焦就能预览。服务数与当前监听端口分开显示，未保存的 AI 预览和外部监听不计入服务数。
 
 <details>
-<summary>查看导入前的候选预览</summary>
+<summary>查看项目库、扫描预览与服务建议</summary>
 
-![扫描预览：同一工程下的前端、API 和共享组件](site/assets/scan-dark-zh.png)
-
-预览项目边界与组件后再导入。非标准目录可选择具体路径或启用深度补扫。
+![项目库中的技术栈、分类与监听端口](site/assets/projects-dark-zh.png)
+![导入之前预览项目与组件](site/assets/scan-dark-zh.png)
+![核对启动建议中的命令与工作目录](site/assets/launch-suggestions-dark-zh.png)
 
 </details>
 
-### 启动命令保存下来，运行与日志放在一起
+### AI 项目接入
 
-进入项目的服务页，核对从工程清单和明确的本机启动入口识别出的建议，或填写自己的启动命令。保存配置后确认执行，下次开发时复用这份配置。
+自动扫描漏掉了独立 API，或启动脚本藏在子目录里？让 Codex、Claude Code 等支持 Skill 的助手读取项目说明和入口，核实命令、目录和端口，整理服务、依赖和快捷页面。先核对差异，再保存。
 
-- 分目录的前后端可分别配置：FastAPI 支持识别约定入口里的显式 Uvicorn 启动，能确认固定端口时预填端口和 TCP 就绪检查。数据库和服务依赖仍由用户设置。
-- 启动、停止、重启已登记的服务；启动前检查端口冲突与依赖状态。
-- 在服务卡片启动或停止服务。选中服务后，详情显示当前运行可用的操作。
-- 运行详情在有数据时显示进程的常驻内存（RSS）和累计 CPU 时间。
-- 全局服务列表优先展示项目名，项目内优先展示服务名；同一项目的多个服务通过服务名、相对目录与实际端口区分，右侧详情保持一致。
-- 点击服务配置、启动建议或已关联外部服务旁的星标，即可收藏所属项目；同项目的星标与项目库同步。
-- 同时查看运行状态、实际监听端口、启动命令与工作目录，进程信息可按需展开。
-- 项目图标、服务标记和实际端口保持一致配色，技术栈使用彩色标签；状态保留独立颜色与文字，浅暗主题均支持。
-- **可读日志与防打扰滚底**：stdout / stderr 输出采用本地化时间戳（如 `[15:23:40]`）；排查报错上滑查阅时智能保持视口位置，滚回底部自动恢复实时吸附跟随。
-- 关闭应用窗口后，本机后台继续维护已经启动的服务与日志。
+可登记单个项目、接入整个目录，或只同步选定的已登记项目，保留个人偏好。[查看安装步骤和四种示例指令](#cli-与-ai-助手)
 
-![服务管理：项目名与组件目录区分服务，网页详情提供 HTTP 地址与打开浏览器按钮](site/assets/services-dark-zh.png)
+### 全局快捷启动
 
-网页服务提供“打开浏览器”和可复制的访问地址，默认使用 HTTP，HTTPS 放在更多菜单中。API 等明确不提供根页面的服务展示监听地址；入口尚未确认时仍可尝试打开，不会只因使用 Node 或自定义启动命令就隐藏入口。
+DevNook 在菜单栏运行时，按 **⌃⌘K** 唤起快速启动。搜项目、服务、方案、页面、路径、PID 或实际端口。可用空格组合关键词，例如 `shop 3001`。选中启动方案并回车，只会打开预览，确认后才会执行。
+
+### 服务与日志
+
+为每个服务保存命令、工作目录、预期端口和就绪条件。查看当前运行状态、实际监听端口、可用的常驻内存和累计 CPU 时间。启动或重启前检查端口冲突。已核验的网页入口可以直接打开。
+
+从运行记录搜索标准输出与错误日志。外部终端或 IDE 启动的监听独立显示，关联项目不会接管进程或导入旧日志。
 
 <details>
-<summary>查看 API 详情与运行日志</summary>
+<summary>查看运行详情、服务日志和端口归属</summary>
 
-![API 详情：展示实际监听、启动命令与目录，不突出网页入口](site/assets/service-api-dark-zh.png)
-
-![项目内服务：以服务名区分前端、API 和数据库，右侧查看运行记录与日志](site/assets/service-logs-dark-zh.png)
+![托管服务详情与实际监听地址](site/assets/service-api-dark-zh.png)
+![查看指定运行的日志](site/assets/service-logs-dark-zh.png)
+![从端口反查项目和进程](site/assets/ports-dark-zh.png)
 
 </details>
 
-由终端或 IDE 启动的服务会独立标为外部。你可以核验身份后正常停止，或复用已保存的配置，单独确认切换为 DevNook 托管；需要新配置时再显式创建。未运行过的配置显示“未启动”，普通启动不会关闭外部实例。旧环境、历史日志与 IDE 调试会话不会迁移。
+### 启动方案与现场恢复
 
-托管后的服务可通过桌面或本机 CLI 查看与启停。将外部服务切换为托管后，可通知原 Codex / IDE 会话使用已保存的配置，避免再次启动旧命令。
+在「服务管理」里把同一项目或跨项目的服务组成一份启动方案。DevNook 自动展开依赖，等上游就绪再启动下游。已经就绪的实例可以复用，失败回滚仅针对本次新建的实例。
 
-### 从端口定位进程与项目
+可在依赖图中追溯上游。工作台会在主窗口可见时记住最近三组已就绪的托管服务。点击「恢复现场」，勾选要继续开发的部分，预览哪些服务会复用、哪些依赖需要补启，再确认恢复。[恢复条件与限制](docs/USAGE.md#恢复开发现场)
 
-在端口管理中搜索端口、PID、命令或路径，查看进程命令、可执行文件、工作目录、启动时间与项目归属。项目、地址族、运行时和启动来源等筛选可以组合使用。
+### 菜单栏快捷面板
 
-- 按「DevNook 托管」「项目关联」或「系统与未关联」缩小范围，再按用途、来源或项目筛选。选中结果可核对 PID、目录与命令。
-- 例如搜索 `3001`，选中 Meridian API 的托管监听，点击「查看服务与日志」即可定位到这项服务。点击返回箭头，搜索词、筛选和原先选中的进程都会保留。
-- 外部监听已关联项目时，可以用默认应用打开项目。
+点击菜单栏的 **N**，查看运行中、异常和收藏项目的服务。搜索名称或端口，进入详情，打开已核验的网页，或正常停止托管服务。启动和重启会回到主窗口确认。
 
-![端口排查：实际监听地址、进程命令、工作目录与项目归属](site/assets/ports-dark-zh.png)
-
-TCP IPv4 / IPv6 与多地址会合并展示，托管服务和外部监听保持区分。**未检测到监听不代表项目已停止。** 未知身份或无法核验归属的进程保持只读，外部停止需要核验并输入 PID 确认。
-
-### 多个服务，按依赖顺序准备
-
-在“服务管理 → 启动方案”中组合已登记的服务，入口可以来自不同项目。依赖会自动展开，等待上游就绪后再启动下游，例如数据库 → API → 前端。
-
-![启动方案：数据库、API 和前端的依赖顺序、就绪状态与运行归属](site/assets/plans-dark-zh.png)
-
-启动前可预览完整计划。原本已运行的服务会被复用；失败、取消或停止方案时，只处理本次创建的实例，保留原有运行和后来手动重启的实例。保存方案只保存配置，不会自动执行。
-
-方案启动失败后，可在当前方案或编排记录中看到失败服务和当时的检查条件。点击“查看这次运行的日志”可打开对应实例的输出，重试成功后仍可回看。
-
-### 从菜单栏快速查看服务
-
-点击 macOS 菜单栏中的 N 图标，以紧凑单行按项目查看运行中、需关注及收藏项目的服务，核对实际端口，打开浏览器、正常停止托管服务或进入详情。单服务项目直接一行，多服务项目才分组；每次展开按内容设置高度，刷新时保持高度和顺序。较长列表只滚动服务区，底部入口固定，上下箭头提示剩余内容。超过 12 条自动显示搜索，也可用 ⌘F 按项目、服务或端口查找；方向键选择，Enter 进入详情，Escape 收起。浏览器按钮只显示近期在详情确认且身份仍有效的单一网页入口，API / 未知端口不会出现地球图标。启动与重启会进入主窗口的原有确认流程；外部服务单独标识，其停止仍在详情中核验操作。
-
-![DevNook 菜单栏快捷面板，演示数据](site/assets/tray-dark-zh.png)
-
-关闭主窗口后菜单栏入口保留，可从 Dock 或面板恢复主窗口。退出 DevNook 只退出桌面界面，已运行服务继续运行。菜单栏与主窗口共用中英、浅暗偏好，隐藏窗口暂停列表刷新。安装包更新内容见对应版本的发布说明。
-
-### 终端、AI 助手与展示偏好
-
-CLI 与桌面共用本机后台、项目库、服务配置和运行记录。「AI 集成」中的 Agent Skill 可盘点本地项目并在确认后登记服务与页面。[CLI 与 AI 助手](#cli-与-ai-助手)
-
-桌面支持**浅色 / 暗色**和**简体中文 / English**。首次启动按系统首选语言选择：中文使用中文，其余语言使用英文；在“设置 → 界面语言”中可随时切换并记住手动选择。
+支持状态筛选和复制监听地址。关闭主窗口后面板仍可用。退出桌面应用会关闭面板和全局快捷键，已启动的服务继续运行。
 
 <details>
-<summary>项目识别范围与扫描限制</summary>
+<summary>查看启动方案与菜单栏面板</summary>
 
-支持 JavaScript / TypeScript、Java / Kotlin、Python、Rust、Go、.NET、PHP、Ruby、Dart / Flutter、Swift / Xcode、C / C++ 的工程清单与组件线索。服务发现聚焦后端、Web 和本机开发服务器；明确的纯移动、桌面 GUI 和游戏客户端不会单独列为新候选。
-
-默认扫描依据工程特征与模块声明发现项目。非标准目录可选择具体路径或启用深度补扫；静态识别无法解析的动态配置与自定义启动入口需要手动补充。详细范围见[扫描设计与类型覆盖](docs/scanner-features-plan.md)和[服务与客户端扫描边界](docs/service-eligibility-plan.md)。
+![依赖顺序与服务运行状态](site/assets/plans-dark-zh.png)
+<img src="site/assets/tray-dark-zh.png" width="396" alt="DevNook 菜单栏面板" />
 
 </details>
+
+### 端口与进程
+
+遇到 `EADDRINUSE`，到「端口管理」搜索 `3001`，找到进程、工作目录和关联项目。若归属托管服务，直接查看这次运行的日志。返回时保留搜索和选中项。
+
+外部进程只有在身份和归属可核验且满足停止条件时才能请求停止，操作前还要输入 PID。未知归属只读。[观看端口排查](https://acorn2.github.io/devnook/#demo-ports)
+
+### 后台任务发现
+
+以前让助手设置过每日生成报表的脚本？在「后台任务」里搜项目名、脚本或执行周期，核对触发规则、命令摘要和配置文件位置。可查看路径缺失、解析错误和可用的上次退出状态。
+
+只读检查用户及第三方 launchd 配置和当前用户的 Cron。不扫描系统自带任务目录或其他用户的 Cron，不运行脚本，不改写调度。仅保存在某个 AI 工具内部的自动化不在此范围。[查看具体目录](docs/USAGE.md#后台任务)
+
+### Mac 体验与本地存储
+
+支持 Apple Silicon 和 Intel Mac、简体中文与英文、浅色与深色主题。项目与配置存放在本机，敏感环境变量交给 macOS 钥匙串。[数据与进程控制](#数据与进程控制)
+
+可选浅色「初雪」或深色「雨夜」，默认关闭，支持单独调节速度、强度和不透明度。
 
 ## 实操演示
 
-搜索 `3001`，确认它属于 Meridian API，再打开日志看这次请求。短片最后会回到同一条端口结果。
+[扫描并导入项目](https://acorn2.github.io/devnook/#demo-projects) · [启动服务并查看日志](https://acorn2.github.io/devnook/#demo-services) · [排查端口 3001](https://acorn2.github.io/devnook/#demo-ports) · [按依赖启动多个服务](https://acorn2.github.io/devnook/#demo-plans)
 
-<a href="https://acorn2.github.io/devnook/#demo-ports"><img src="site/assets/demos/03-find-process-by-port.jpg" width="540" alt="观看从端口 3001 查到 Meridian API 请求日志的短片" /></a>
+以上桌面短片均使用示例数据，提供中英文字幕。[浏览官网全部功能](https://acorn2.github.io/devnook/#capabilities)
 
-[扫描并导入一个项目](https://acorn2.github.io/devnook/#demo-projects) · [启动服务并查看日志](https://acorn2.github.io/devnook/#demo-services) · [按依赖启动多个服务](https://acorn2.github.io/devnook/#demo-plans)
+## 项目识别范围
+
+可识别 JavaScript / TypeScript、Java / Kotlin、Python、Rust、Go、.NET、PHP、Ruby、Dart / Flutter、Swift 和 C / C++ 等工程线索。支持读取 pnpm、Maven、Gradle、Cargo、uv 和 Go 等工作区或模块声明。
+
+发现工程不保证能推断启动命令。扫描聚焦本机服务和开发服务器，明确的纯移动端、桌面 GUI 或游戏客户端会被过滤。自定义目录可定点扫描或深度补扫，动态入口需手动核对。[扫描规则](docs/scanner-features-plan.md) · [服务识别边界](docs/service-eligibility-plan.md)
+
+## 常用快捷键
+
+| 位置 | 快捷键 | 操作 |
+| --- | --- | --- |
+| 菜单栏 | ⌘F / ↑ ↓ / 回车 | 搜索、选择服务、查看详情 |
+| 任意应用 | ⌃⌘K | DevNook 运行时唤起快速启动，可更换或停用 |
+| 主窗口 | ⌘K / ⌘F / ⌘, | 快速启动、当前页面搜索、设置 |
+| 菜单栏 | ⌘↵ / ⌘C | 进入启动或重启确认、复制所选监听地址 |
+| 快速启动 | Esc | 退出搜索 |
 
 ## 快速开始
 
-直接使用可从 [GitHub Releases](https://github.com/Acorn2/devnook/releases/latest) 按芯片选择 Apple Silicon 或 Intel Mac DMG，打开后将 DevNook 拖入 Applications。当前安装包采用 ad-hoc 签名，尚未完成 Developer ID 签名或 Apple 公证；首次打开可能被 macOS 阻止，来源与校验说明见 [v0.1.12 发布说明](docs/releases/v0.1.12.md)。
-
-以下步骤用于从源码运行，目标平台为 **macOS 12+**，提供 Apple Silicon 与 Intel 两种构建。Intel 构建已通过 Apple Silicon 主机上的 Rosetta 测试；本版未重新验收原生窗口交互，Intel 和 macOS 12 真机仍需补充验证。Windows / Linux 暂不提供安装包，后续方向见下方说明。
+体验最新改动可从源码运行。Intel 包已在 Apple Silicon 上通过 Rosetta 测试，Intel 和 macOS 12 真机仍待验证。
 
 ### 1. 准备开发环境
 
@@ -181,13 +157,43 @@ pnpm tauri dev
 
 `pnpm tauri dev` 会同时启动前端与原生桌面应用。单独运行 `pnpm dev` 仅用于浏览器界面预览，无法扫描本机项目、管理服务或读取系统进程。
 
-从源码打开应用后，按上面的[首次使用步骤](#第一次用-devnook)导入演示项目或自己的工程。批量导入会先显示本次导入的项目。更多操作见[使用指南](docs/USAGE.md)。
+从源码打开应用后，按上面的[首次使用步骤](#第一次用-devnook)导入自己的工程。批量导入会先显示本次导入的项目。更多操作见[使用指南](docs/USAGE.md)。
 
 ## CLI 与 AI 助手
 
+### 用 AI 登记项目
+
+- **从 v0.1.12 升级时**，请将 Skill 1.0.3 更新到 2.4.0，再使用桌面审阅和指定项目同步。
+- 在「AI 集成」为 Codex、Claude Code 或通用 Skill 目录安装 [devnook-register 2.4.0](skills/devnook-register/SKILL.md)。确认客户端已加载新版 Skill，桌面和 CLI 连接同一个新版 Core。脚本需要 Node.js 20+。[安装与 CLI 探测](skills/devnook-register/references/cli-and-schema.md)
+
+**首次登记一个项目**，在目标项目的 AI 会话里发送下面的请求。
+
+> 用 devnook-register 检查当前项目的前端、API 和 HTML 页面。核实命令、工作目录和端口，列出待确认项。先给我预览，不执行项目命令，不启停服务。
+
+<details>
+<summary>展开修复配置、批量接入和指定项目同步示例</summary>
+
+**修复启动配置**，例如项目已经换了包管理器。
+
+> 用 devnook-register 核对当前项目的已有服务。只修正有依据的错误字段，保留服务 ID、个人偏好和敏感变量引用。列出差异后停下，不执行项目命令或启停服务。
+
+**[接入整个目录](docs/PHASE-3.md#目录批量接入)**。在「AI 集成 → 批量接入」选择目录，使用生成的指令，明确范围。
+
+> 用 devnook-register 盘点所选目录下的项目，核实各自的本地服务，只补缺失项。将批量预览发到 DevNook 后停下，不执行项目命令或启停服务。
+
+**[只同步指定项目](docs/PHASE-3.md#指定多项目同步)**。在「多项目同步」勾选已有项目，复制含确切路径的指令给助手。
+
+> 仅同步已勾选的项目，不扫描父目录。补充遗漏服务，按 ID 和版本修正错误字段。保留个人偏好和待确认项，提交统一预览后停下，不执行项目命令或启停服务。
+
+回到「AI 集成 → 批量登记」逐项勾选。保存配置不会启动服务。目录批量接入用于补缺，修改已有服务时使用指定项目同步。
+
+</details>
+
+Skill 跳过 `.env` 和凭据文件。使用私有代码前请检查 AI 客户端的数据设置和项目访问范围。
+
 ### CLI
 
-CLI 与桌面共享本机后台、配置和运行记录，适合终端查询与脚本集成。
+CLI 与桌面共享本机引擎、配置和运行记录，适合终端查询与脚本集成。
 
 支持内置 CLI 的新版 macOS 应用可直接运行 `/Applications/DevNook.app/Contents/MacOS/devnook-desktop --help`。如果安装在其他位置，请替换为应用包内可执行文件的绝对路径。也可从源码构建独立的 `devnook`：
 
@@ -202,27 +208,23 @@ pnpm build:cli
 
 CLI 还提供服务日志、启停、重启和启动方案管理，支持全局 `--json` 输出。会改变运行状态的操作遵循预览和确认流程；具体命令见 [CLI 使用说明](docs/PHASE-3.md#cli)。
 
-### Agent Skill：让 AI 一键登记项目、服务与 HTML
-
-用 AI 搭建的 Python 后端、Vue 前端和独立 HTML 报告可能散落在同一目录。 [`devnook-register`](skills/devnook-register/SKILL.md) 能结合 README、应用入口和路由整理各自的启动配置与页面入口，也能显式登记扫描未识别的目录。
-
-从 GitHub 克隆或下载本仓库，将整个 `skills/devnook-register` 目录复制到客户端的 Skill 目录。Codex 可使用 `~/.agents/skills/`，也可使用已配置的 `~/.codex/skills/`。Antigravity 等客户端请选择其 Skill 目录。登记脚本需要 Node.js 20+，可使用新版应用的内置 CLI 或源码构建的独立 CLI。 [安装和 CLI 探测说明](skills/devnook-register/references/cli-and-schema.md)
-
-打开项目后对助手说：
-
-> 用 devnook-register 把当前项目的前端、后端服务和 HTML 页面登记到 DevNook。先给我看登记预览，确认后再保存。
-
-Skill 只读盘点，跳过 `.env` 和凭据文件。确认后保存配置和页面入口，不执行项目代码，也不自动启停服务。
-
 ## 数据与进程控制
 
 - **扫描只读。** 不执行项目脚本、不安装项目依赖、不读取 `.env`，也不跟随符号链接；导入前先预览候选。
 - **数据留在本机。** SQLite 保存项目与普通配置；敏感环境变量存入 macOS Keychain，数据库仅保存引用。运行日志按已登记的敏感值脱敏并限量保存。
 - **执行需要确认。** 保存配置不会启动命令。启动与重启使用绑定配置版本的短期确认；端口冲突会阻止启动。
 - **外部进程保持独立。** 关联项目不代表接管进程。停止外部服务需要核验身份并输入 PID 确认，仅发送 SIGTERM；强制停止仅用于另行确认的托管实例。
-- **关闭窗口后继续运行。** 独立 Core 与 runner 维持已启动的服务和日志；DevNook 不安装 LaunchAgent。后台在没有活动服务且客户端闲置后可退出。
+- **关闭窗口后继续运行。** 独立 Core 与 runner 维持已启动的服务和日志；DevNook 不安装 LaunchAgent。没有活动服务且客户端闲置后，本机引擎可自行退出。
 
 默认数据目录为 `~/Library/Application Support/com.devnook.desktop/`。端口状态来自实际 TCP 快照，“未检测到监听”不代表项目已停止，读取失败会显示状态不可用。本机 IPC 以当前 macOS 用户为信任边界，不提供多用户隔离或远程管理。更多说明见[使用指南](docs/USAGE.md#数据与边界)。
+
+## 常见问题
+
+**没有监听端口，服务一定停了吗？** 后台 Worker 可能从不打开 TCP 端口。请结合运行状态和日志判断。读取失败会单独提示。
+
+**扫描漏掉项目怎么办？** 选择更具体的目录，开启深度补扫，或直接登记目录并添加启动命令。也可以让 AI 助手整理一份预览。
+
+**只想启动前端，为什么还出现 API？** 启动方案会列出依赖及其就绪条件。确认前可以核对哪些服务要启动、哪些会复用。
 
 ## 开发与验证
 
@@ -293,19 +295,6 @@ docs/                 使用说明、设计与开发记录
 | [服务识别边界](docs/service-eligibility-plan.md)                          | 服务、开发服务器与客户端的区分                 |
 | [架构](ARCHITECTURE.md) · [技术栈](TECH-STACK.md) · [界面设计](DESIGN.md) | 工程结构与设计约定                             |
 | [开发记录](docs/DEVELOPMENT-PLAN.md)                                      | 已实现功能、实际验证和已知限制                 |
-
-## 后续方向
-
-DevNook 当前优先打磨 macOS 上的项目与服务管理体验。后续是否扩展平台或投入较大功能，将结合项目的实际采用情况、社区反馈与贡献，以及可投入的维护资源决定。以下是候选方向，暂无固定排期。
-
-| 候选方向           | 评估重点                                                                           |
-| ------------------ | ---------------------------------------------------------------------------------- |
-| Windows 支持       | 适配原生进程身份、端口查询、开发应用与后台服务管理，再验证完整使用流程。           |
-| Linux 支持         | 根据实际用户需求，评估发行版、桌面环境与进程管理的适配范围。                       |
-| 更深入的 IDE 集成  | 探索 IntelliJ IDEA 等编辑器的项目与服务联动，优先解决已有用户的具体工作流问题。    |
-| macOS 发行与兼容性 | 持续收集 Intel 和旧 macOS 真机反馈，评估 Developer ID 签名、Apple 公证与升级体验。 |
-
-欢迎在 [Issues](https://github.com/Acorn2/devnook/issues) 中说明你的使用场景、平台和遇到的问题。实际使用反馈、可复现的案例与代码贡献会帮助确定优先级；Star 也可以表达你对项目的关注。
 
 ## 参与贡献
 

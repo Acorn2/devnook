@@ -216,7 +216,26 @@ impl Core {
         }
         if matches!(
             method,
-            "register_project" | "save_project_page" | "remove_project_page" | "open_project_page"
+            "project_inspect"
+                | "registration_scan"
+                | "registration_batch_preview"
+                | "registration_sync_submit"
+                | "registration_batch_submit"
+                | "registration_batch_list"
+                | "registration_batch_review"
+                | "registration_batch_step"
+                | "registration_batch_dismiss"
+                | "registration_batch_next"
+                | "registration_preview"
+                | "registration_apply"
+                | "registration_inbox"
+                | "registration_review"
+                | "registration_confirm"
+                | "registration_dismiss"
+                | "register_project"
+                | "save_project_page"
+                | "remove_project_page"
+                | "open_project_page"
         ) {
             return Err("MCP 无权调用此操作".into());
         }

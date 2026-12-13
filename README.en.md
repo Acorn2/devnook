@@ -4,161 +4,137 @@
 
 <h1 align="center">DevNook</h1>
 
-<p align="center">Local projects and development services, managed on your Mac.</p>
+<p align="center"><strong>An open-source local development workspace for macOS</strong></p>
+<p align="center"><a href="README.md">简体中文</a> · English · <a href="https://acorn2.github.io/devnook/en/#try">Try the demo</a> · <a href="#features">All features</a> · <a href="#cli-and-ai-assistants">AI setup</a> · <a href="#quick-start">Build from source</a> · <a href="LICENSE">MIT</a></p>
 
-<p align="center">
-  <a href="README.md">简体中文</a> · <strong>English</strong>
-</p>
+**DevNook keeps your projects, startup commands, logs and listening ports together on your Mac.** Scan a code directory or ask your AI assistant to check how a project runs. Review a saved plan and confirm once to start your database, API and frontend in order, without opening an IDE.
 
-<p align="center">
-  <a href="https://github.com/Acorn2/devnook/releases/latest"><img src="https://img.shields.io/github/v/release/Acorn2/devnook?color=blue&label=Release" alt="Release" /></a>
-  <img src="https://img.shields.io/badge/Platform-macOS%2012%2B-black?logo=apple" alt="Platform" />
-  <img src="https://img.shields.io/badge/Arch-Apple%20Silicon%20%7C%20Intel-teal" alt="Arch" />
-  <img src="https://img.shields.io/badge/Built%20with-Tauri%202%20%7C%20Rust%20%7C%20React%2019-orange" alt="Tech Stack" />
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License" /></a>
-</p>
+Check the menu bar to see what’s running or trace a busy port back to its project. Search from any app and find forgotten scheduled jobs.
 
-<p align="center">
-  <a href="https://acorn2.github.io/devnook/en/">Website</a> ·
-  <a href="#features">What it does</a> ·
-  <a href="#quick-demos">Quick demos</a> ·
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#cli-and-ai-assistants">CLI / Agent Skill</a> ·
-  <a href="#documentation">Documentation</a> ·
-  <a href="#future-directions">Future directions</a> ·
-  <a href="LICENSE">MIT License</a>
-</p>
+**Download v0.1.12 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.12)
 
-**Find projects. Run services. Trace ports.** DevNook brings code folders, preferred editors, launch configurations, and runtime state into one macOS desktop app. Import existing projects, confirm frontend and backend starts, read logs, and trace an occupied port to its process and directory.
+[![Simulated startup of PostgreSQL, Meridian API and Storefront, with ports and logs appearing as each becomes ready](site/assets/launchpad-en.gif)](https://acorn2.github.io/devnook/en/#try)
 
-[Apple Silicon DMG](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_aarch64.dmg) · [Intel Mac DMG](https://github.com/Acorn2/devnook/releases/download/v0.1.12/DevNook_0.1.12_x64.dmg) · [v0.1.12 release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.12) · [Build from source](#quick-start)
+*The animation shows a simulated launch with fictional projects. Click it to try the workflow. The website runs no commands.*
+
+## Why DevNook?
+
+Return to a project after two weeks and you may need to find the folder, look up the backend command and figure out who’s using port 3001. DevNook keeps those answers with the project. Write code in your preferred editor and use one place to start services, inspect logs and stop a run.
+
+**New in v0.1.13** · Use **⌃⌘K** from any app, review changes from your AI assistant across projects, restore a session or trace a scheduled script. [Release notes](docs/releases/v0.1.13.md)
 
 ### Your first session
 
-1. Open the DMG for your Mac and drag DevNook into Applications. The release notes include the SHA256 checksums.
-2. Click **Scan projects**, choose a code folder, and import one project from the preview. Importing **Meridian Shop** opens its services and launch suggestions.
-3. Select **Meridian API**, review the command and working directory, and save the configuration. Review and confirm the start. Once the service is ready, open its details to read request logs and see its actual listening port.
-
-![Launch suggestions for Meridian Shop, with the command and working directory for Meridian API](site/assets/launch-suggestions-dark-en.png)
-
-When a port is occupied, follow its listener to the managed service, inspect a request in the log, and return to the same search results. [Watch the port walkthrough](https://acorn2.github.io/devnook/en/#demo-ports)
-
-Screenshots and clips show the v0.1.12 desktop interface with sample projects, listeners, and logs.
+1. Verify the DMG against `SHA256SUMS` for Apple Silicon or `SHA256SUMS-x86_64` for Intel. Drag DevNook into Applications. Both downloads use ad-hoc signing and lack Developer ID signing and Apple notarization. macOS may block the first launch. [Verification guide](docs/releases/v0.1.12.md)
+2. Scan a code directory and review the candidates. Import one project you already work on. Open its services, check the suggested command, working directory and expected port, then save.
+3. Confirm startup and check the actual listener and logs. For a multi-service project, set dependencies and readiness checks, then save a plan under **Services**. Next time, review the plan and confirm once.
 
 ## Features
 
-### Import projects from disk and organize them your way
+### Project library
 
-Choose a code directory, review candidates, internal services, and shared components, then select what to import. Frontends and backends in one repository can stay together; independent repositories can remain separate.
+Scan a directory and review the projects and modules it contains. Import only the ones you need. Filter by name, path, technology, category or listening status. Star frequent projects and organize categories in bulk.
 
-![Project library with categories, favorites, tech stacks, and actual listeners](site/assets/projects-dark-en.png)
-
-- Register lightweight folders containing scripts or HTML directly from **Scan projects**, even without a project manifest.
-- Use **Page shortcuts** to open local HTML reports or jump to a path such as `/docs` on a registered service.
-- Find projects by name, path, stack, category, and service listening status. Use favorites and bulk categorization.
-- Switch between a compact list, cards, and a table. Collapse category groups and keep display preferences locally.
-- Open projects in installed editors and IDEs such as VS Code, Cursor, and JetBrains. Set global or per-project defaults, or open Finder / Terminal.
-- Removing a project record does not delete source code. Scanning, importing, and saving configuration execute no project commands.
+- Switch between cards, a compact list and a table. Choose an installed app such as VS Code, Cursor or a JetBrains IDE per project. Open a terminal, Finder or a saved HTML page.
+- The service count combines saved configurations and distinct suggestions, independently of active ports. Hover or focus to preview them. External listeners and unsaved AI proposals do not count.
 
 <details>
-<summary>See the candidate preview before import</summary>
+<summary>See the library, scan preview and suggested commands</summary>
 
-![Import preview with a frontend, API, and shared components inside one project](site/assets/scan-dark-en.png)
-
-Review project boundaries and components before importing. Select a specific path or use a deeper scan for nonstandard layouts.
+![Projects with technology and port information](site/assets/projects-dark-en.png)
+![Review project boundaries and components before import](site/assets/scan-dark-en.png)
+![Check the suggested command and working directory](site/assets/launch-suggestions-dark-en.png)
 
 </details>
 
-### Save launch commands and keep runs with their logs
+### AI-assisted setup
 
-Open a project’s services, review suggestions derived from its manifests and supported entry points, or enter a command. Save the configuration, confirm execution, and reuse it next time.
+Missed an API in a subdirectory? Ask a Skill-compatible assistant such as Codex or Claude Code to check documentation and entry points, verify commands and ports, and prepare services, dependencies and page shortcuts. Review the changes before saving.
 
-- For supported FastAPI layouts, DevNook suggests an explicit Uvicorn launch command. It fills in the port and TCP readiness check if the port is known; database and service dependencies remain yours to configure.
-- Start, stop, and restart registered services. Check port conflicts and dependency state before startup.
-- Start or stop a service from its card. Select it to see the actions available for the current run.
-- When available, run details show the process’s resident memory (RSS) and cumulative CPU time.
-- The global service list leads with project names; a project's own list leads with service names. Names, relative directories, and actual ports distinguish services in the same project, with matching details on the right.
-- Use the star beside a configured service, launch suggestion, or associated external service to favorite its project. Stars for the same project stay in sync with the project library.
-- Inspect runtime state, actual listeners, launch commands, and working directories. Expand process details when needed.
-- **Readable logs & smart auto-scroll**: Stdout / stderr lines use localized readable timestamps (e.g. `[15:23:40]`); scrolling up to read stack traces keeps your view steady without being pulled to the bottom.
-- Project icons, service markers, and actual ports share consistent project colors. Stack labels have their own colors; state keeps separate colors and text in both themes.
-- Started services and logs continue in the local backend after you close the app window.
+Register one project, import a folder or sync selected projects while preserving your preferences. [Installation and four sample requests](#cli-and-ai-assistants)
 
-![Services distinguished by project and component, with an HTTP URL and browser button for a web page](site/assets/services-dark-en.png)
+### Global Quick Launch
 
-Web services offer an **Open in browser** button and a copyable access URL. HTTP is the default; HTTPS is in the more menu. APIs with a confirmed non-page root show listening addresses. Unconfirmed entries still allow a browser attempt, so Node runtimes and custom launch commands do not hide access by themselves.
+With DevNook in the menu bar, press **⌃⌘K** from another app. Search projects, services, plans, page shortcuts, paths, PIDs or actual ports. Combine terms such as `shop 3001`. Press Return on a plan to preview it. Starting still requires confirmation.
+
+### Services and logs
+
+Save a command, working directory, expected port and readiness check per service. Inspect status, actual listeners, resident memory and CPU time where available. Port conflicts block startup. Open verified web pages directly.
+
+Search standard output and errors by run. Listeners started in a terminal or IDE appear separately. Linking a process to a project does not take ownership or import its past logs.
 
 <details>
-<summary>See API details and run logs</summary>
+<summary>See service details, logs and port ownership</summary>
 
-![API details show actual listeners, the launch command, and directory without promoting a page shortcut](site/assets/service-api-dark-en.png)
-
-![Project services lead with service names, with API run history and logs in the details pane](site/assets/service-logs-dark-en.png)
+![Managed service details and actual addresses](site/assets/service-api-dark-en.png)
+![Logs for an individual run](site/assets/service-logs-dark-en.png)
+![Find the project and process behind a port](site/assets/ports-dark-en.png)
 
 </details>
 
-Services started in a terminal or IDE remain external. After identity checks, you can stop one normally, or reuse a saved configuration and separately confirm a switch to DevNook management. Create another configuration only when needed. Configurations without a run show “Not started”; starting normally never stops the external instance. The old environment, historical logs, and IDE debugging session are not migrated.
+### Startup plans and session restore
 
-Use the desktop app or the local CLI to inspect and control managed services. After switching an external service to managed mode, ask the original Codex or IDE session to use the saved configuration to avoid duplicate launches.
+Combine services across projects in **Services**. DevNook expands dependencies, waits for upstream readiness and reuses ready instances. If startup fails, rollback targets only instances created by that run.
 
-### Trace a listening port to its process and project
+Trace upstream dependencies on a graph. While the main window is visible, DevNook remembers the last three groups of ready managed services. Select the ones you need, review which instances will be reused and which dependencies must start, then confirm. [Restore rules in Chinese](docs/USAGE.md#恢复开发现场)
 
-Search ports, PIDs, commands, or paths. Inspect the process command, executable, working directory, start time, and project association. Combine filters for project, address family, runtime, launch source, and more.
+### Menu bar panel
 
-- Narrow the list to managed, project-associated, or system and unassociated listeners. Filter by purpose, source, or project, then check the PID, directory, and command.
-- Search for `3001`, select the managed Meridian API listener, and choose **View service and logs**. The back arrow restores the query, filters, and selected process.
-- For an external listener associated with a project, you can open that project in its default app.
+Click **N** in the Mac menu bar to check active services, failures and favorites. Search names and ports, open a verified web page or stop a managed service. Starts and restarts open the main window for confirmation.
 
-![Port inspection with actual listening addresses, process command, working directory, and project association](site/assets/ports-dark-en.png)
-
-TCP IPv4 / IPv6 and multiple addresses are grouped. Managed services and external listeners remain distinct. **No detected listener does not mean a project has stopped.** Processes with unknown identity or unverifiable ownership remain read-only. External stops require identity checks and PID confirmation.
-
-### Prepare several services in dependency order
-
-Under **Services → Startup plans**, combine registered services across projects. Dependencies expand automatically, and downstream services wait for upstream readiness, such as database → API → frontend.
-
-![Startup plan showing database, API, and frontend dependency order, readiness, and run ownership](site/assets/plans-dark-en.png)
-
-Review the full plan before starting. Existing services are reused. Failure, cancellation, or stopping a plan acts only on runs created by that attempt, retaining pre-existing runs and instances restarted manually afterward. Saving a plan stores configuration without executing it.
-
-After a startup failure, the plan and its history show which service failed and what was being checked. Choose “View logs for this run” to inspect that exact instance, even after a successful retry.
-
-### Quick service access from the menu bar
-
-Click the N icon in the macOS menu bar for compact, single-line services grouped by project: running services, services needing attention, and services in favorite projects. Check actual ports, open a browser entry, normally stop a managed service, or jump to details. Single-service projects use one row; only projects with multiple services receive headings. Each opening sizes to the content and keeps its height and order during refresh. Longer lists scroll above a fixed footer, with arrows indicating more content. Search appears above 12 services, or with ⌘F, and matches projects, services and actual ports. Use arrow keys to select, Enter for details and Escape to close. Browser icons require a recently confirmed single web entry with a current process identity; APIs and unknown ports do not get an icon. Start and restart open the existing confirmation flow in the main window. External services remain distinct; stopping them still requires the checks in their detail view.
-
-![DevNook menu bar panel with demo data](site/assets/tray-dark-en.png)
-
-Closing the main window keeps menu bar access available. Reopen it from the Dock or panel. Quitting DevNook ends the desktop interface while running services continue. The panel shares language and appearance preferences with the main window, and hidden windows pause list refreshes. See the release notes for installer changes.
-
-### Terminal access, AI assistants, and display preferences
-
-The CLI shares the desktop app’s backend, project library, service configuration, and run history. The Agent Skill in AI Integration inventories local projects and registers their services and pages after confirmation. [CLI and AI assistants](#cli-and-ai-assistants)
-
-The desktop supports **light / dark themes** and **Simplified Chinese / English**. A Chinese primary system language selects Chinese on first launch; all other languages select English. Change it under **Settings → Language** and DevNook remembers your manual choice.
+Filter by status and copy listener addresses. The panel stays available after closing the main window. Quitting the desktop interface removes the panel and global shortcut while existing services continue to run.
 
 <details>
-<summary>Project recognition and scan limits</summary>
+<summary>See a startup plan and the menu bar panel</summary>
 
-DevNook recognizes manifests and component metadata for JavaScript / TypeScript, Java / Kotlin, Python, Rust, Go, .NET, PHP, Ruby, Dart / Flutter, Swift / Xcode, and C / C++. Service discovery focuses on backends, web applications, and local development servers. It excludes projects identified as standalone mobile, desktop GUI, or game clients from new candidates.
-
-Default scans follow project features and module declarations. For nonstandard layouts, select a specific directory or enable a deeper scan. Dynamic configurations and custom launchers that static rules cannot resolve need manual input. See [scanner coverage](docs/scanner-features-plan.md) and [service eligibility](docs/service-eligibility-plan.md) for details; these guides are in Chinese.
+![Service order and readiness in a startup plan](site/assets/plans-dark-en.png)
+<img src="site/assets/tray-dark-en.png" width="396" alt="Menu bar panel" />
 
 </details>
+
+### Ports and processes
+
+Hit `EADDRINUSE`? Search for `3001` in Ports. Check the process, working directory and linked project. For a managed service, jump to that run’s logs and return with the same search and selection.
+
+Stopping an eligible external process requires identity checks and PID confirmation. Unknown ownership stays read-only. [Watch the port investigation](https://acorn2.github.io/devnook/en/#demo-ports)
+
+### Background tasks
+
+Wonder what happened to a daily report script? Search by project, script or schedule. Review triggers, command summaries, configuration paths, missing files, parsing issues and available exit information.
+
+Read-only inspection covers user and third-party launchd configurations and the current user’s cron jobs. It skips Apple’s system directories, other users’ crontabs and automations kept entirely inside AI tools. It never runs the scripts or edits the schedule. [Inspected locations in Chinese](docs/USAGE.md#后台任务)
+
+### Mac and local storage
+
+Use English or Simplified Chinese, light or dark mode, on Apple Silicon or Intel. Projects and settings stay on your Mac. Sensitive environment values go into macOS Keychain. [Data and process control](#data-and-process-control)
+
+Optional snow in light mode and rain in dark mode are off by default. Adjust speed, intensity and opacity independently.
 
 ## Quick demos
 
-Follow port `3001` to Meridian API, read a request in its logs, then return to the same port search. The website player includes English captions.
+[Import a project](https://acorn2.github.io/devnook/en/#demo-projects) · [Start and read logs](https://acorn2.github.io/devnook/en/#demo-services) · [Investigate port 3001](https://acorn2.github.io/devnook/en/#demo-ports) · [Run a plan](https://acorn2.github.io/devnook/en/#demo-plans)
 
-<a href="https://acorn2.github.io/devnook/en/#demo-ports"><img src="site/assets/demos/03-find-process-by-port.en.jpg" width="540" alt="Watch the walkthrough from port 3001 to the Meridian API request log" /></a>
+The desktop videos use sample data and include English captions. [Explore all capabilities](https://acorn2.github.io/devnook/en/#capabilities)
 
-[Scan and import a project](https://acorn2.github.io/devnook/en/#demo-projects) · [Start a service and read its logs](https://acorn2.github.io/devnook/en/#demo-services) · [Start services in dependency order](https://acorn2.github.io/devnook/en/#demo-plans)
+## Project discovery
+
+DevNook recognizes project metadata for JavaScript / TypeScript, Java / Kotlin, Python, Rust, Go, .NET, PHP, Ruby, Dart / Flutter, Swift and C / C++. It understands workspace and module declarations including pnpm, Maven, Gradle, Cargo, uv and Go.
+
+Detection does not guarantee a startup command. Discovery focuses on local services and development servers. Standalone mobile, desktop GUI and game clients are filtered out when clearly identified. For unusual layouts, select the specific folder or increase scan depth. Review dynamic entry points manually. [Scanner coverage](docs/scanner-features-plan.md) · [Service eligibility](docs/service-eligibility-plan.md)
+
+## Keyboard shortcuts
+
+| Where | Keys | Action |
+| --- | --- | --- |
+| Menu bar | ⌘F / ↑ ↓ / Return | Search, choose a service and open details |
+| Any app | ⌃⌘K | Open Quick Launch while DevNook is running. Change or disable it in Settings. |
+| Main window | ⌘K / ⌘F / ⌘, | Quick Launch, page search, settings |
+| Menu bar | ⌘↵ / ⌘C | Review a start or restart, copy the selected listener address |
+| Quick Launch | Esc | Close search |
 
 ## Quick start
 
-To use the desktop app, choose the Apple Silicon or Intel Mac DMG from [GitHub Releases](https://github.com/Acorn2/devnook/releases/latest), open it, and drag DevNook into Applications. The current installers are ad-hoc signed and have not completed Developer ID signing or Apple notarization. macOS may block the first launch; see the [v0.1.12 release notes](docs/releases/v0.1.12.md) for signing details and checksum verification.
-
-The steps below build from source. The target platform is **macOS 12+**, with separate Apple Silicon and Intel builds. The Intel build passed Rosetta tests on an Apple Silicon host. Native window interactions were not revalidated for this release; Intel hardware and physical macOS 12 devices still need verification. Windows / Linux installers are not available; see the future directions below.
+Build from source to try the latest changes. The Intel package has been tested under Rosetta on Apple Silicon. Physical Intel and macOS 12 machines still need verification.
 
 ### 1. Prerequisites
 
@@ -185,9 +161,39 @@ After launching the app, follow [Your first session](#your-first-session). Impor
 
 ## CLI and AI assistants
 
+### Register projects with an AI assistant
+
+- **Upgrading from v0.1.12?** Replace Skill 1.0.3 with 2.4.0 to use desktop review and selective sync.
+- Install [devnook-register 2.4.0](skills/devnook-register/SKILL.md) from **AI integrations** for Codex, Claude Code or a shared skills directory. Load the updated Skill and connect the desktop and CLI to the same updated Core. The script requires Node.js 20+. [Installation and CLI discovery](skills/devnook-register/references/cli-and-schema.md)
+
+**Register a project** from its AI chat.
+
+> Use devnook-register to inspect this project’s frontend, API and HTML pages. Verify commands, working directories and ports. Flag uncertainties and stop at a preview. Do not run project commands or start or stop services.
+
+<details>
+<summary>Examples for repairs, folder imports and selective sync</summary>
+
+**Repair a command** after changing a package manager.
+
+> Use devnook-register to inspect existing services. Correct only fields with clear evidence. Preserve IDs, preferences and secret references. Stop at the diff. Do not run project commands or start or stop services.
+
+**[Import a directory](docs/PHASE-3.md#目录批量接入)**. Select **AI integrations → Add folder** and use the generated prompt with the chosen directory.
+
+> Use devnook-register to inventory projects under the selected folder. Check local services and propose only missing entries. Send the batch preview to DevNook and stop. Do not run project commands or start or stop services.
+
+**[Sync selected projects](docs/PHASE-3.md#指定多项目同步)**. In **Sync projects**, choose existing projects and copy the prompt with their exact paths.
+
+> Sync only the selected projects. Skip their parent directories. Add missing services and correct inaccurate fields by ID and revision. Preserve my preferences, list open questions and stop after submitting a single preview. Do not run project commands or start or stop services.
+
+Return to **Batch review** and select individual changes. Saving never starts services. Use a folder import for missing items and selective sync for corrections.
+
+</details>
+
+The Skill skips `.env` and credential files. Check your AI client’s access and data settings before using it with private code.
+
 ### CLI
 
-Use the CLI for terminal queries and scripts. It shares the local backend, configuration, and run history with the desktop app.
+Use the CLI for terminal queries and scripts. It shares the local engine, configuration, and run history with the desktop app.
 
 On macOS builds with the embedded CLI, run `/Applications/DevNook.app/Contents/MacOS/devnook-desktop --help` or use the executable’s absolute path if the app is installed elsewhere. You can also build the standalone `devnook` executable from source.
 
@@ -202,18 +208,6 @@ pnpm build:cli
 
 The CLI also supports service logs, starts, stops, restarts, and startup plans, with a global `--json` output option. Operations that change runtime state follow the relevant preview and confirmation flow. See the [CLI reference](docs/PHASE-3.md#cli) in Chinese for commands.
 
-### Agent Skill: Let AI register projects, services, and HTML pages
-
-An AI-built project can contain a Python backend, a Vue frontend, and standalone HTML reports in one folder. The [`devnook-register` skill](skills/devnook-register/SKILL.md) reads the README, entry points, and routes to identify how each service runs and which pages belong in DevNook. It can also register folders the scanner misses.
-
-Clone or download this repository from GitHub and copy the entire `skills/devnook-register` folder into your client’s skills directory. Codex can use `~/.agents/skills/` or a configured `~/.codex/skills/` directory. For Antigravity and other clients, use their configured skills directory. The registration script requires Node.js 20+ and works with the embedded CLI on supported builds or a standalone CLI built from source. [Installation and CLI discovery details](skills/devnook-register/references/cli-and-schema.md)
-
-Open the project and ask your assistant:
-
-> Use devnook-register to register this project’s frontend, backend services, and HTML pages with DevNook. Show me a preview and wait for my confirmation before saving.
-
-The skill performs a read-only inventory, skips `.env` and credential files, and saves configurations and page shortcuts after confirmation. It does not run project code or start or stop services.
-
 ## Data and process control
 
 - **Read-only scanning.** Scans do not execute project scripts, install project dependencies, read `.env`, or follow symbolic links. Review candidates before importing.
@@ -223,6 +217,14 @@ The skill performs a read-only inventory, skips `.env` and credential files, and
 - **Services outlive the window.** A separate Core and runner keep confirmed services and logs running after the GUI closes. DevNook installs no LaunchAgent. The backend can exit once no services are active and clients remain idle.
 
 The default data directory is `~/Library/Application Support/com.devnook.desktop/`. Listening status comes from actual TCP snapshots: no detected listener does not establish that a project has stopped, and a failed read appears as unavailable. Local IPC trusts the current macOS user; it does not provide multi-user isolation or remote administration. See [data and runtime boundaries](docs/USAGE.md#数据与边界) in Chinese for details.
+
+## Frequently asked questions
+
+**Does an empty port list mean the service stopped?** A worker may never open a TCP port. Check its status and logs. Snapshot failures appear separately.
+
+**What if the scanner misses my project?** Choose a more specific folder, scan deeper, register the directory manually or ask an AI assistant for a preview.
+
+**Why is the API listed when I selected the frontend?** The plan includes dependencies and their readiness checks. Review which services need to start and which can be reused before confirming.
 
 ## Development and validation
 
@@ -295,19 +297,6 @@ The following detailed guides are currently in Chinese. Both README versions cov
 | [Service eligibility](docs/service-eligibility-plan.md)                                       | Distinguishing services, development servers, and clients                         |
 | [Architecture](ARCHITECTURE.md) · [Tech stack](TECH-STACK.md) · [Interface design](DESIGN.md) | Engineering structure and design conventions                                      |
 | [Development record](docs/DEVELOPMENT-PLAN.md)                                                | Implemented features, recorded validation, and known limitations                  |
-
-## Future directions
-
-DevNook currently focuses on improving local project and service management on macOS. Investment in additional platforms and larger features will depend on sustained adoption, community feedback and contributions, and maintainer capacity. These are candidate directions with no fixed schedule.
-
-| Candidate direction                  | What needs evaluation                                                                                                             |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| Windows support                      | Native process identity, port inspection, development apps, and background service management, followed by end-to-end validation. |
-| Linux support                        | The supported distributions, desktop environments, and process management behavior, based on actual user demand.                  |
-| Deeper IDE integration               | Project and service workflows in editors such as IntelliJ IDEA, guided by concrete problems from existing users.                  |
-| macOS distribution and compatibility | Feedback from Intel and older macOS hardware, Developer ID signing, Apple notarization, and upgrade experience.                   |
-
-Share your workflow, platform, and problems in [Issues](https://github.com/Acorn2/devnook/issues). Real usage feedback, reproducible examples, and code contributions help set priorities; stars are another way to express interest in the project.
 
 ## Contributing
 

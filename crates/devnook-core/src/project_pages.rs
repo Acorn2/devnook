@@ -16,7 +16,7 @@ use uuid::Uuid;
 pub(crate) const INVALID_SERVICE_PATH: &str =
     "服务页面路径必须以 / 开头，且不能包含主机、反斜杠、空白或控制字符（最多 512 字节）";
 
-fn validate_register_dir(raw_path: &str) -> Result<PathBuf, String> {
+pub(crate) fn validate_register_dir(raw_path: &str) -> Result<PathBuf, String> {
     let path = Path::new(raw_path);
     if !path.is_absolute() {
         return Err("登记项目需要绝对目录路径".into());
@@ -88,7 +88,7 @@ pub(crate) fn validate_local_html_path(
     Ok((relative_path.into(), canonical_file))
 }
 
-fn validate_service_relative_path(relative_path: &str) -> Result<String, String> {
+pub(crate) fn validate_service_relative_path(relative_path: &str) -> Result<String, String> {
     join_service_page_url("http://127.0.0.1:8080/", relative_path)?;
     Ok(relative_path.into())
 }
@@ -151,40 +151,69 @@ pub(crate) fn open_local_html_in_browser(canonical_file: &Path) -> Result<(), St
     }
 }
 
+pub(crate) fn normalized_registration(
+    input: ProjectRegisterInput,
+) -> Result<ProjectRegisterInput, String> {
+    let directory = validate_register_dir(&input.path)?;
+    let canonical_path = directory.to_str().ok_or("项目目录路径必须为 UTF-8")?;
+    let name = input.name.map(|value| value.trim().to_string());
+    let category = input.category.map(|value| value.trim().to_string());
+    if name.as_ref().is_some_and(|value| value.len() > 160)
+        || category.as_ref().is_some_and(|value| value.len() > 80)
+    {
+        return Err("项目名称或分类长度不合法".into());
+    }
+    let project_type = input.project_type.map(|value| value.trim().to_string());
+    let types = [
+        "NODE", "JAVA", "PYTHON", "RUST", "GO", "DOTNET", "PHP", "RUBY", "DART", "SWIFT", "CPP",
+        "STATIC", "MIXED", "UNKNOWN",
+    ];
+    if project_type
+        .as_ref()
+        .is_some_and(|value| !value.is_empty() && !types.contains(&value.as_str()))
+    {
+        return Err("登记的项目类型无效".into());
+    }
+    let mut frameworks = input.frameworks;
+    if let Some(values) = frameworks.as_mut() {
+        if values.len() > 16 || values.iter().any(|value| value.trim().chars().count() > 40) {
+            return Err("项目框架最多 16 项，每项最多 40 字符".into());
+        }
+        for value in values.iter_mut() {
+            *value = value.trim().to_string();
+        }
+        values.retain(|value| !value.is_empty());
+    }
+
+    Ok(ProjectRegisterInput {
+        path: canonical_path.to_string(),
+        name,
+        category,
+        project_type,
+        frameworks,
+    })
+}
+
 impl Core {
     pub fn register_project(&self, input: ProjectRegisterInput) -> Result<Project, String> {
-        let directory = validate_register_dir(&input.path)?;
-        let canonical_path = directory.to_str().ok_or("项目目录路径必须为 UTF-8")?;
-        let name = input.name.map(|value| value.trim().to_string());
-        let category = input.category.map(|value| value.trim().to_string());
-        if name.as_ref().is_some_and(|value| value.len() > 160)
-            || category.as_ref().is_some_and(|value| value.len() > 80)
-        {
-            return Err("项目名称或分类长度不合法".into());
-        }
-        let project_type = input.project_type.map(|value| value.trim().to_string());
-        let types = [
-            "NODE", "JAVA", "PYTHON", "RUST", "GO", "DOTNET", "PHP", "RUBY", "DART", "SWIFT",
-            "CPP", "STATIC", "UNKNOWN",
-        ];
-        if project_type
-            .as_ref()
-            .is_some_and(|value| !value.is_empty() && !types.contains(&value.as_str()))
-        {
-            return Err("登记的项目类型无效".into());
-        }
-        let mut frameworks = input.frameworks;
-        if let Some(values) = frameworks.as_mut() {
-            if values.len() > 16 || values.iter().any(|value| value.trim().chars().count() > 40) {
-                return Err("项目框架最多 16 项，每项最多 40 字符".into());
-            }
-            for value in values.iter_mut() {
-                *value = value.trim().to_string();
-            }
-            values.retain(|value| !value.is_empty());
-        }
+        self.register_with_candidate(input, None)
+    }
 
-        let candidate = Candidate {
+    pub(crate) fn register_with_candidate(
+        &self,
+        input: ProjectRegisterInput,
+        scanned: Option<Candidate>,
+    ) -> Result<Project, String> {
+        let ProjectRegisterInput {
+            path,
+            name,
+            category,
+            project_type,
+            frameworks,
+        } = normalized_registration(input)?;
+        let canonical_path = path.as_str();
+        let directory = Path::new(canonical_path);
+        let candidate = scanned.unwrap_or_else(|| Candidate {
             id: String::new(),
             name: directory
                 .file_name()
@@ -205,7 +234,10 @@ impl Core {
             imported: true,
             components: vec![],
             boundary: String::new(),
-        };
+        });
+        if candidate.canonical_path != path {
+            return Err("扫描候选与登记目录不匹配".into());
+        }
         let mut db = self.db.lock().map_err(|_| "项目库锁异常")?;
         let tx = db
             .transaction_with_behavior(TransactionBehavior::Immediate)

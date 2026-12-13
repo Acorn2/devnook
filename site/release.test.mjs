@@ -106,3 +106,39 @@ test('checksum names retain the existing ARM checksum asset', () => {
   assert.equal(checksumFilename('x86_64'), 'SHA256SUMS-x86_64');
   assert.throws(() => checksumFilename('universal'));
 });
+
+test('first-run walkthrough and architecture checksums follow the published builds', () => {
+  for (const locale of ['zh', 'en']) {
+    for (const arch of Object.keys(architectures)) {
+      const other = arch === 'aarch64' ? 'x86_64' : 'aarch64';
+      const html = renderPage(locale, {
+        ...release,
+        builds: [publicBuild(arch), { ...build, arch: other }],
+      });
+      const file = checksumFilename(arch);
+      assert.ok(
+        html.includes(`href="https://github.com/Acorn2/devnook/releases/download/v0.1.0/${file}"`),
+      );
+      assert.ok(html.includes(`shasum -a 256 -c ${file}</code>`));
+      assert.equal((html.match(/shasum -a 256/g) || []).length, 1);
+      const steps = html.match(/<div class="first-run"[^>]*>(.*?)<\/ol>/s)?.[1];
+      for (const id of ['installers', 'demo-projects', 'demo-services'])
+        assert.ok(steps?.includes(`href="#${id}"`));
+    }
+    assert.doesNotMatch(renderPage(locale, release), /id="first-run"|SHA256SUMS/);
+  }
+});
+
+test('signing notes reflect each artifact and never imply a nonexistent build is signed', () => {
+  const signed = { ...publicBuild('aarch64'), signing: 'developer-id', notarized: true };
+  const intel = { ...publicBuild('x86_64'), signing: 'developer-id' };
+  const html = renderPage('en', { ...release, builds: [signed, intel] });
+  const cards = html.split('<article class="release-build"');
+  assert.match(cards[1], /Developer ID signed and Apple notarized/);
+  assert.match(cards[2], /Not notarized by Apple/);
+  const pending = { ...build, appBytes: null, dmgBytes: null, sha256: null };
+  assert.doesNotMatch(
+    renderPage('en', { ...release, builds: [pending] }),
+    /ad-hoc|notarized|SHA256SUMS/,
+  );
+});

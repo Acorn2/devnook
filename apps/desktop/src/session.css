@@ -1,0 +1,176 @@
+.session-trigger b {
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  padding: 0 0.32rem;
+  min-width: 1.25rem;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-size: 0.78rem;
+}
+dialog.restore-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: min(47rem, calc(100vw - 2rem));
+}
+.restore-dialog .modal-body {
+  overflow: auto;
+  min-height: 0;
+}
+.restore-dialog .modal-head,
+.restore-dialog .modal-actions {
+  flex-shrink: 0;
+}
+.restore-dialog .modal-actions > span {
+  color: var(--muted);
+  font-size: 0.83rem;
+  margin-right: auto;
+}
+.session-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.7rem;
+  margin-bottom: 1.2rem;
+}
+.session-tabs button {
+  display: grid;
+  gap: 0.34rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0.9rem;
+  text-align: left;
+  background: var(--panel-top);
+  color: var(--text-secondary);
+}
+.session-tabs button[aria-pressed='true'],
+.session-tabs button:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.session-tabs strong {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.session-tabs time,
+.restore-dialog small,
+.restore-note,
+.restore-empty p {
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.restore-summary,
+.restore-row,
+.restore-row label,
+.restore-step > div {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+.restore-summary {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-bottom: 0.45rem;
+}
+.restore-summary svg,
+.restore-empty svg {
+  color: var(--accent);
+}
+.restore-row,
+.restore-step {
+  padding: 0.76rem 0.1rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.94rem;
+}
+.restore-row label,
+.restore-step strong {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.restore-row label:has(input:enabled) {
+  cursor: pointer;
+}
+.restore-row label:has(input:disabled) {
+  color: var(--muted);
+}
+.restore-row input {
+  flex: none;
+  accent-color: var(--accent);
+}
+.restore-row > .icon-button {
+  min-height: 24px;
+  min-width: 24px;
+}
+.restore-step b {
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  font-size: 0.8rem;
+}
+.restore-step code {
+  display: block;
+  margin: 0.64rem 0 0.32rem;
+  background: var(--code-bg);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding: 0.7rem;
+  border-radius: 6px;
+}
+.restore-note,
+.restore-dialog [role='alert'] {
+  margin-top: 1rem;
+}
+.restore-dialog [role='alert'] {
+  padding: 0.7rem;
+  color: var(--warning);
+  background: var(--warning-bg);
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+}
+.restore-empty {
+  padding: 1.8rem;
+  text-align: center;
+}
+.restore-empty h3 {
+  font-size: 1.05rem;
+  margin: 0.8rem auto;
+}
+.session-tabs button > span {
+  font-size: 0.85rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-secondary);
+}
+.restore-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.restore-progress progress {
+  accent-color: var(--accent);
+  flex: 1;
+  height: 7px;
+  min-width: 3rem;
+}
+.service-detail .restore-progress {
+  margin: 1rem 0;
+}
+.workspace-waiting {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

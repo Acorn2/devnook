@@ -25,9 +25,11 @@ const {
   trayEntryPorts,
   trayCopyableEndpoint,
   traySummary,
+  traySections,
   trayEntryStatus,
   reconcileTrayGroups,
   filterTrayGroups,
+  scopeTrayGroups,
   trayBrowserShortcut,
 } = await import(await moduleUrl('TrayPresentation'));
 globalThis.localStorage = { getItem: () => null };
@@ -55,7 +57,7 @@ const port = (overrides = {}) => ({
   ...overrides,
 });
 
-test('quick access includes active and attention states, plus inactive services only in favorite projects', () => {
+test('all configured states are searchable even for projects outside favorites', () => {
   const states = [
     undefined,
     'STOPPED',
@@ -70,10 +72,89 @@ test('quick access includes active and attention states, plus inactive services 
   const services = states.map((state, index) => service(String(index), state));
   assert.deepEqual(
     new Set(trayGroups([project('p')], services, [])[0].entries.map((e) => e.state)),
-    new Set(states.slice(2)),
+    new Set(states),
   );
   assert.equal(trayGroups([project('p', true)], services, [])[0].entries.length, states.length);
-  assert.deepEqual(trayGroups([project('p')], [service('stopped', 'STOPPED')], []), []);
+  const groups = trayGroups([project('p')], [service('stopped', 'STOPPED')], []);
+  assert.equal(filterTrayGroups(groups, 'p stopped')[0].entries[0].key, 'stopped');
+  assert.deepEqual(filterTrayGroups(groups, '9000'), []);
+});
+
+test('active projects precede idle favorites, and filters match the summary including unknown identity', () => {
+  const groups = reconcileTrayGroups(
+    null,
+    trayGroups(
+      [project('a', true), project('p'), project('b'), project('z')],
+      [
+        service('idle', 'STOPPED', 'a'),
+        service('api', 'RUNNING', 'z'),
+        service('task', undefined, 'b'),
+        service('check', 'UNKNOWN'),
+      ],
+      [port()],
+    ),
+  );
+  assert.deepEqual(
+    groups.map((g) => g.id),
+    ['p', 'z', 'a', 'b'],
+  );
+  assert.deepEqual(
+    traySections(groups).other.map((g) => g.id),
+    ['b'],
+  );
+  const keys = (scope, query = '') =>
+    scopeTrayGroups(filterTrayGroups(groups, query), scope).flatMap((g) =>
+      g.entries.map((e) => e.key),
+    );
+  assert.deepEqual(keys('running'), ['api']);
+  assert.deepEqual(keys('attention'), ['check']);
+  assert.deepEqual(keys('external'), ['external:10']);
+  assert.deepEqual(keys('favorites'), ['idle']);
+  assert.deepEqual(keys('favorites', 'task'), []);
+  assert.deepEqual(keys('all', 'B task'), ['task']);
+  assert.deepEqual(keys('external', '4321'), ['external:10']);
+  const updated = reconcileTrayGroups(
+    groups,
+    trayGroups([project('b')], [service('task', 'READY', 'b')], []),
+  );
+  assert.equal(traySections(updated).other[0].id, 'b');
+  assert.deepEqual(
+    scopeTrayGroups(updated, 'running').map((g) => g.id),
+    ['b'],
+  );
+  assert.deepEqual(scopeTrayGroups(updated, 'attention'), []);
+});
+
+test('mixed projects place idle entries after live services and keep their slot until next opening', () => {
+  const projects = [project('a', true), project('b')];
+  const snapshot = (state) =>
+    trayGroups(
+      projects,
+      [
+        service('web', 'READY', 'a'),
+        service('mail', state, 'a'),
+        service('task', 'STOPPED', 'b'),
+        service('api', 'READY', 'b'),
+      ],
+      [],
+    );
+  const session = reconcileTrayGroups(null, snapshot('STOPPED'));
+  const keys = (groups) => groups.flatMap((g) => g.entries.map((e) => e.key));
+  const { primary, favorites, other } = traySections(session);
+  assert.deepEqual(keys(primary), ['web', 'api']);
+  assert.deepEqual(keys(favorites), ['mail']);
+  assert.deepEqual(keys(other), ['task']);
+  const appended = snapshot('STOPPED');
+  appended[0].entries.push({ ...appended[0].entries[0], key: 'new' });
+  const next = traySections(reconcileTrayGroups(session, appended)).primary[0];
+  assert.equal(next.compact, true);
+  assert.deepEqual(
+    next.entries.map((entry) => entry.key),
+    ['web', 'new'],
+  );
+  const changed = snapshot('READY');
+  assert.deepEqual(keys(traySections(reconcileTrayGroups(session, changed)).favorites), ['mail']);
+  assert.deepEqual(traySections(reconcileTrayGroups(null, changed)).favorites, []);
 });
 
 test('managed ports require actual Core service ownership, not an expected port or matching project', () => {
@@ -222,6 +303,39 @@ test('search combines project, service and actual port without changing single/m
   assert.equal(groups[0].entries.length, 2);
 });
 
+test('search surfaces the matched listener without changing the copy order or the next search', () => {
+  const groups = trayGroups([project('p')], [], [port(), port({ port: 4322 })]);
+  for (const query of [
+    '4322',
+    'P :4322',
+    'p http://localhost:4322/path?q=4321',
+    '127.0.0.1:4322',
+    'https://[::1]:4322/',
+  ]) {
+    const entry = filterTrayGroups(groups, query)[0].entries[0];
+    assert.equal(entry.matchedPort, ':4322');
+    assert.equal(trayCopyableEndpoint(entry), '127.0.0.1:4321, 127.0.0.1:4322');
+    assert.equal(trayBrowserShortcut(entry, []), undefined);
+  }
+  assert.equal(filterTrayGroups(groups, 'p')[0].entries[0].matchedPort, undefined);
+  assert.equal(trayEntryPorts(groups[0].entries[0]), ':4321 · :4322');
+});
+
+test('local address search requires a complete live port, never a name or an expected port', () => {
+  const groups = trayGroups([project('p')], [service('4321', 'STOPPED')], [port({ port: 43210 })]);
+  for (const query of [
+    'localhost:4321',
+    'http://localhost:9000',
+    'https://example.org:43210/',
+    'localhost:43210x',
+  ]) {
+    assert.deepEqual(filterTrayGroups(groups, query), []);
+  }
+  assert.equal(filterTrayGroups(groups, '4321')[0].entries.length, 2);
+  assert.equal(filterTrayGroups(groups, 'LOCALHOST:43210')[0].entries.length, 1);
+  assert.deepEqual(filterTrayGroups(reconcileTrayGroups(groups, []), 'localhost:43210'), []);
+});
+
 test('tray browser shortcut requires confirmed page, matching target and current actual PID/port; ambiguity goes to details', () => {
   const entry = trayGroups([project('p')], [], [port()])[0].entries[0];
   const shortcut = (overrides = {}, target = entry.target) => ({
@@ -316,4 +430,63 @@ test('tray copies actual TCP addresses and attaches HTTP only to the confirmed e
   );
   assert.equal(trayCopyableEndpoint({ ...entry, bindings: [] }), null);
   assert.equal(trayCopyableEndpoint({ ...entry, unavailable: true }, browser), null);
+});
+
+const { runtimeRows } = await import(await moduleUrl('RuntimeModel'));
+const { launcherMatches, shortcuts } = await import(await moduleUrl('WorkbenchModel'));
+
+test('workbench lists workers and issues without TCP, groups service ports, and keeps external listeners read-only', () => {
+  const views = [
+    service('worker', 'STARTING'),
+    service('queue', 'READY'),
+    service('failed', 'CRASHED'),
+    service('api', 'READY'),
+    service('idle', 'STOPPED'),
+  ];
+  const binding = port({ service_id: 'api', source: 'DEVNOOK', pid: 12 });
+  const ports = [
+    binding,
+    { ...binding, port: 4322 },
+    port(),
+    port({ family: 'IPv6' }),
+    port({ pid: 55, process_kind: 'TOOL' }),
+  ];
+  const rows = runtimeRows([project('p')], views, ports, '');
+  assert.deepEqual(
+    rows.map((r) => r.kind),
+    ['starting', 'running', 'attention', 'running', 'external'],
+  );
+  assert.equal(rows[3].bindings.length, 2);
+  assert.equal(rows[4].view, undefined);
+  assert.equal(runtimeRows([project('p')], views, ports, 'idle')[0].kind, 'idle');
+  const missing = runtimeRows([project('p')], null, ports, '');
+  assert.equal(missing.find((row) => row.pid === 12).kind, 'unavailable');
+  assert.ok(missing.every((row) => !row.view));
+});
+
+test('tray, launch and overview search the same live service metadata, ignoring stale PID and expected ports', () => {
+  const projects = [project('p')];
+  const api = service('api', 'READY');
+  api.definition.working_directory = '/repo/Shop';
+  api.definition.args = ['hidden-argument'];
+  api.current_run.pid = 8912;
+  const idle = service('old', 'STOPPED');
+  idle.current_run.pid = 9995;
+  const services = [api, idle];
+  const ports = [port({ source: 'DEVNOOK', service_id: 'api' })];
+  const entries = shortcuts(projects, services, []);
+  const groups = trayGroups(projects, services, ports);
+  for (const [query, count] of [
+    ['Shop api 8912', 1],
+    ['https://localhost:4321/demo', 1],
+    ['api :4321', 1],
+    ['localhost:432', 0],
+    ['9995', 0],
+    ['9000', 0],
+    ['hidden-argument', 0],
+  ]) {
+    assert.equal(runtimeRows(projects, services, ports, query).length, count, query);
+    assert.equal(launcherMatches(entries, null, query, ports).length, count, query);
+    assert.equal(filterTrayGroups(groups, query).length, count, query);
+  }
 });

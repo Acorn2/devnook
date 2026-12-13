@@ -1,8 +1,12 @@
+import { ProjectServices, useProjectDrafts } from './ProjectServices';
+import { BackgroundTasks } from './BackgroundTasks';
+import { snapshotHealth, snapshotRefresh } from './SnapshotRefresh';
 import { t, dateLocale } from './i18n';
 import {
   useCallback,
   useEffect,
   useMemo,
+  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -10,17 +14,22 @@ import {
 } from 'react';
 import {
   Activity,
+  CalendarClock,
+  ArrowLeft,
   ArrowDownUp,
-  Check,
   ChevronRight,
   CircleHelp,
   Code2,
+  Copy,
   Folder,
   FolderOpen,
   FolderSearch,
   Grid2X2,
+  Workflow,
   Info,
+  LayoutDashboard,
   LayoutList,
+  Palette,
   LoaderCircle,
   Monitor,
   MoreHorizontal,
@@ -46,13 +55,45 @@ import { useWindowVisible } from './WindowVisibility';
 import type { MainNavigation } from './TrayPresentation';
 import { LanguageSettings, useLanguage } from './Language';
 import { AppearanceSettings, AppearanceToggle, useAppearance, type Appearance } from './Appearance';
+import Overview from './Overview';
+import Launcher from './Launcher';
+import { ShortcutSettings, useGlobalShortcut } from './GlobalShortcut';
+import SessionRestore, { useSessions, SessionButton } from './SessionRestore';
+import DependencyGraph from './DependencyGraph';
+import './launch-tools.css';
+import type { QuickTarget } from './QuickLaunch';
+import {
+  AtmosphereSettings,
+  Scenery,
+  useReducedMotion,
+  type AtmospherePreference,
+} from './Atmosphere';
+import { useAtmosphere, useShortcutGroups } from './WorkbenchPreferences';
+import { currentGroup } from './WorkbenchModel';
+import './workbench.css';
 import ServicesPage from './ServicesPage';
-import { ProjectPagesEditor, ProjectPagesMenu } from './ProjectPages';
+import Activities, { usePlanActivity } from './Activities';
+import './interaction.css';
+import { openPage as openShortcutPage, ProjectPagesEditor, ProjectPagesMenu } from './ProjectPages';
 import WorkspacesPage from './WorkspacesPage';
 import AdvancedIntegrations from './AgentsPage';
 import Select from './Select';
-import { filterPortBindings, portRows, runtimeOptions, type PortFilters } from './PortPresentation';
-import { formatCpuTime, formatMemoryBytes, serviceIsActive } from './ServicePresentation';
+import {
+  filterPortBindings,
+  listenerAddress,
+  portRows,
+  projectPortPid,
+  runtimeOptions,
+  type PortFilters,
+} from './PortPresentation';
+import {
+  formatCpuTime,
+  formatMemoryBytes,
+  serviceIsActive,
+  projectServicePorts,
+  reconcileRunNotice,
+  type RunNotice,
+} from './ServicePresentation';
 import { observeExternalStop } from './ServicePorts';
 import ProcessCommand from './ProcessCommand';
 import CategoryPicker from './CategoryPicker';
@@ -61,7 +102,7 @@ import { useProjectPresentation } from './ProjectPresentation';
 import ScanModal from './ScanModal';
 import OpenWith, { AppSelect, TerminalSelect, appName } from './OpenWith';
 import { open as chooseApplication } from '@tauri-apps/plugin-dialog';
-import { CopyButton, EmptyState, Modal, ProjectGlyph, Tags } from './components';
+import { CopyButton, EmptyState, Modal, ProjectGlyph, ProjectWelcome, Tags } from './components';
 import { projectColor } from './ColorLabels';
 import {
   defaults,
@@ -72,21 +113,25 @@ import {
   type ProcessDetail,
   type Project,
   type ServiceDefinition,
+  type ServiceRun,
   type ServiceView,
   type Settings,
   type StopPreview,
 } from './types';
 
-type Page = 'all' | 'favorites' | 'ports' | 'services' | 'integrations' | 'settings';
+type Page =
+  'overview' | 'all' | 'favorites' | 'ports' | 'tasks' | 'services' | 'integrations' | 'settings';
 type PortStatus = 'ALL' | 'LISTENING' | 'NO_LISTENER';
-type PortSearchOptions = Omit<PortFilters, 'query'> & {
+type PortSearchOptions = PortFilters & {
   scope: 'ALL' | 'MANAGED' | 'PROJECT' | 'SYSTEM';
   more: boolean;
 };
 const pageNames: Record<Page, string> = {
+  overview: '工作台',
   all: '全部项目',
   favorites: '已收藏',
   ports: '端口管理',
+  tasks: '后台任务',
   services: '服务管理',
   integrations: 'AI 集成',
   settings: '设置',
@@ -100,7 +145,7 @@ export default function App() {
   const { language } = useLanguage();
   const windowVisible = useWindowVisible();
   const [mainNavigation, setMainNavigation] = useState<MainNavigation | null>(null);
-  const [page, setPage] = useState<Page>('all');
+  const [page, setPage] = useState<Page>('overview');
   const [projects, replaceProjects] = useState<Project[]>([]);
   const projectRead = useRef(0);
   const setProjects = useCallback((update: SetStateAction<Project[]>) => {
@@ -108,11 +153,49 @@ export default function App() {
     replaceProjects(update);
   }, []);
   const [importedIds, setImportedIds] = useState<string[] | null>(null);
+  const projectResults = useRef<HTMLDivElement>(null);
+  const [projectPort, setProjectPort] = useState<{
+    page: 'all' | 'favorites';
+    scrollTop: number;
+    filters: PortSearchOptions;
+  } | null>(null);
+  useLayoutEffect(() => {
+    if (projectPort && page === projectPort.page && projectResults.current) {
+      projectResults.current.scrollTop = projectPort.scrollTop;
+      projectResults.current.focus({ preventScroll: true });
+      setProjectPort(null);
+    }
+  }, [page, projectPort]);
   const [portReturn, setPortReturn] = useState<{
     serviceId: string;
     filters: PortSearchOptions;
   } | null>(null);
-  const [pageServices, setPageServices] = useState<ServiceDefinition[]>([]);
+  const [currentServices, setCurrentServices] = useState<ServiceView[] | null>(null);
+  const pageServices = useMemo(
+    () => currentServices?.map((s) => s.definition) ?? [],
+    [currentServices],
+  );
+  const savedByProject = useMemo(() => {
+    const grouped = new Map<string, ServiceView[]>();
+    for (const item of currentServices ?? []) {
+      const id = item.definition.project_id;
+      const group = grouped.get(id) ?? [];
+      group.push(item);
+      grouped.set(id, group);
+    }
+    return grouped;
+  }, [currentServices]);
+  const [quickTarget, setQuickTarget] = useState<QuickTarget | null>(null);
+  const [tool, setTool] = useState<'launcher' | 'graph' | 'restore' | { planId: string } | null>(
+    null,
+  );
+  const [quickSequence, setQuickSequence] = useState(0);
+  const shortcutGroups = useShortcutGroups();
+  const [sceneOpen, setSceneOpen] = useState(false);
+  const reduced = useReducedMotion();
+  useEffect(() => {
+    if (quickTarget) setQuickTarget(null);
+  }, [quickTarget]);
   function storeProject(project: Project) {
     setProjects((current) =>
       current.some((item) => item.id === project.id)
@@ -136,6 +219,8 @@ export default function App() {
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [error, setError] = useState('');
   const [portError, setPortError] = useState('');
+  const [notices, setNotices] = useState<RunNotice[]>([]);
+  const [snapshotLoaded, setSnapshotLoaded] = useState(false);
   const [toast, setToast] = useState('');
   const [query, setQuery] = useState('');
   const [searchCollapsedCategories, setSearchCollapsedCategories] = useState<string[]>([]);
@@ -143,6 +228,24 @@ export default function App() {
   const [category, setCategory] = useState<string | null>(null);
   const [portStatus, setPortStatus] = useState<PortStatus>('ALL');
   const [servicesView, setServicesView] = useState<'services' | 'plans'>('services');
+  const [serviceProjectId, setServiceProjectId] = useState('');
+  const pageRef = useRef<HTMLElement>(null);
+  const route =
+    page === 'services' ? [page, servicesView, serviceProjectId, quickSequence].join('/') : page;
+  const previousRoute = useRef(route);
+  useLayoutEffect(() => {
+    const changed = previousRoute.current !== route;
+    previousRoute.current = route;
+    if (!changed) return;
+    if (pageRef.current) pageRef.current.scrollTop = 0;
+    if (reduced || !windowVisible) return;
+    // Fade only on navigation, without remounting forms or restarting snapshot reads.
+    const animation = pageRef.current?.animate([{ opacity: 0.62 }, { opacity: 1 }], {
+      duration: 150,
+      easing: 'ease-out',
+    });
+    return () => animation?.cancel();
+  }, [route, reduced, windowVisible]);
   const {
     presentation,
     setPresentation,
@@ -154,15 +257,36 @@ export default function App() {
   const [batchMode, setBatchMode] = useState(false);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
-  const [serviceProjectId, setServiceProjectId] = useState('');
   const [portFocus, setPortFocus] = useState<number | null>(null);
   const [removing, setRemoving] = useState<Project | null>(null);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const portRefresh = useRef<Promise<void> | null>(null);
-  const refreshAgain = useRef(false);
+  const [serviceError, setServiceError] = useState('');
+  const [probeError, setProbeError] = useState('');
+  const [lastHealthy, setLastHealthy] = useState<Date | null>(null);
+  const health = snapshotHealth(portError, serviceError, probeError || connectionError);
+  const offline = health === 'offline' || health === 'incompatible';
+  const { drafts: projectDrafts, invalidate: refreshDrafts } = useProjectDrafts(
+    projects,
+    (page === 'all' || page === 'favorites') && coreReady && !offline && windowVisible,
+  );
+  const servicePortIndex = useMemo(
+    () => (lastRefresh ? projectServicePorts(ports) : null),
+    [ports, lastRefresh],
+  );
+  const connectionLabel = !native
+    ? t('浏览器界面预览')
+    : connectingCore || (coreReady && !snapshotLoaded)
+      ? t('正在初始化…')
+      : health === 'incompatible'
+        ? t('本地引擎版本不兼容')
+        : !coreReady || offline
+          ? t('本地引擎不可用')
+          : health === 'partial'
+            ? t('部分数据不可用')
+            : t('本地引擎运行正常');
 
   useEffect(() => {
     if (!native) return;
@@ -190,13 +314,29 @@ export default function App() {
       void subscription.then((unlisten) => unlisten());
     };
   }, []);
+  const toolsReady = coreReady && !offline && !batchBusy && !actionBusy;
+  const toolsEnabled = toolsReady && windowVisible;
+  useEffect(() => {
+    if (!toolsEnabled) setTool(null);
+  }, [toolsEnabled]);
   const navigationHandled = useCallback((sequence: number) => {
     setMainNavigation((request) => (request?.sequence === sequence ? null : request));
   }, []);
   useEffect(() => {
-    if (!mainNavigation || batchBusy || actionBusy || scanOpen || editing || removing) return;
+    if (
+      !mainNavigation ||
+      tool ||
+      sceneOpen ||
+      batchBusy ||
+      actionBusy ||
+      scanOpen ||
+      editing ||
+      removing
+    )
+      return;
     endBatch();
     setPortReturn(null);
+    setProjectPort(null);
     if (mainNavigation.destination.kind === 'ports') {
       setPage('ports');
       setPortFocus(null);
@@ -206,7 +346,17 @@ export default function App() {
     setPage('services');
     setServicesView('services');
     setServiceProjectId('');
-  }, [mainNavigation, navigationHandled, batchBusy, actionBusy, scanOpen, editing, removing]);
+  }, [
+    mainNavigation,
+    navigationHandled,
+    tool,
+    sceneOpen,
+    batchBusy,
+    actionBusy,
+    scanOpen,
+    editing,
+    removing,
+  ]);
 
   useEffect(() => setSearchCollapsedCategories([]), [query]);
 
@@ -218,7 +368,20 @@ export default function App() {
     }
   }, [toast]);
   const report = useCallback((e: unknown) => setError(errorText(e)), []);
+  const globalShortcut = useGlobalShortcut({
+    visible: windowVisible,
+    blocked: !toolsReady || !!mainNavigation || (!!tool && tool !== 'launcher'),
+    launcherOpen: tool === 'launcher',
+    setTool,
+    report,
+  });
+  useEffect(() => {
+    if (globalShortcut.failure && !globalShortcut.shortcut && globalShortcut.failure.initial) {
+      notify(t('全局快捷键不可用，请在设置中更换或重试。'));
+    }
+  }, [globalShortcut.failure, globalShortcut.shortcut, notify]);
   const { appearance, changeAppearance, storageError } = useAppearance(report);
+  const atmosphere = useAtmosphere(appearance);
   useEffect(() => {
     if (!native) return;
     let cancelled = false;
@@ -323,74 +486,117 @@ export default function App() {
       setActionBusy(false);
     }
   }
-  const refresh = useCallback((): Promise<void> => {
-    if (!native) return Promise.resolve();
-    if (portRefresh.current) {
-      refreshAgain.current = true;
-      return portRefresh.current;
-    }
-    setRefreshing(true);
-    portRefresh.current = (async () => {
-      try {
-        do {
-          refreshAgain.current = false;
-          try {
-            const [values, serviceViews] = await Promise.all([
-              call<PortBinding[]>('list_ports'),
-              call<ServiceView[]>('list_services').catch(() => null),
-            ]);
-            // A post-import / assignment request must not be satisfied by an older snapshot.
-            if (!refreshAgain.current) {
-              setPorts(values);
-              setLastRefresh(new Date());
-              setPortError('');
-              if (serviceViews) {
-                setPageServices(serviceViews.map((view) => view.definition));
-                let running = 0;
-                let attention = 0;
-                for (const item of serviceViews) {
-                  const state = item.current_run?.state;
-                  if (state && ['BLOCKED', 'CRASHED', 'UNKNOWN'].includes(state)) attention++;
-                  else if (serviceIsActive(state)) running++;
-                }
-                setServiceSummary({ running, attention });
-              }
+  const { poll, refresh } = useMemo(
+    () =>
+      snapshotRefresh(
+        async () => {
+          const [listeners, services] = await Promise.allSettled([
+            call<PortBinding[]>('list_ports'),
+            call<ServiceView[]>('list_services'),
+          ]);
+          const portFailure =
+            listeners.status === 'rejected' ? errorText(listeners.reason) || '监听状态不可用' : '';
+          const serviceFailure =
+            services.status === 'rejected'
+              ? errorText(services.reason) || '服务状态暂不可用。'
+              : '';
+          // Both reads may fail even if Core is reachable. Check a third, read-only operation.
+          let probe = '';
+          if (
+            portFailure &&
+            serviceFailure &&
+            snapshotHealth(portFailure, serviceFailure, '') !== 'incompatible'
+          ) {
+            try {
+              await call('get_settings');
+            } catch (error) {
+              probe = errorText(error) || '本地引擎不可用';
             }
-          } catch (e) {
-            setPortError(errorText(e));
-            setPorts([]);
-            setLastRefresh(null);
           }
-        } while (refreshAgain.current);
-      } finally {
-        portRefresh.current = null;
-        setRefreshing(false);
-      }
-    })();
-    return portRefresh.current;
-  }, []);
+          return { listeners, services, portFailure, serviceFailure, probe };
+        },
+        ({ listeners, services, portFailure, serviceFailure, probe }) => {
+          const now = new Date();
+          setPorts(listeners.status === 'fulfilled' ? listeners.value : []);
+          setLastRefresh(listeners.status === 'fulfilled' ? now : null);
+          setPortError(portFailure);
+          setServiceError(serviceFailure);
+          setProbeError(probe);
+          if (!portFailure && !serviceFailure) setLastHealthy(now);
+          const serviceViews = services.status === 'fulfilled' ? services.value : null;
+          setSnapshotLoaded(true);
+          setCurrentServices(serviceViews);
+          setNotices((previous) =>
+            previous.flatMap((notice) => {
+              const current = reconcileRunNotice(notice, serviceViews);
+              return current ? [current] : [];
+            }),
+          );
+          if (!serviceViews) setServiceSummary(null);
+          else {
+            let running = 0;
+            let attention = 0;
+            for (const item of serviceViews) {
+              const state = item.current_run?.state;
+              if (state && ['BLOCKED', 'CRASHED', 'UNKNOWN'].includes(state)) attention++;
+              else if (serviceIsActive(state)) running++;
+            }
+            setServiceSummary({ running, attention });
+          }
+        },
+        setRefreshing,
+      ),
+    [],
+  );
   useEffect(() => {
     if (!coreReady || !windowVisible) return;
-    void refresh();
-    const timer = setInterval(() => void refresh(), settings.refresh_seconds * 1000);
+    void poll();
+    const timer = setInterval(() => void poll(), settings.refresh_seconds * 1000);
     return () => clearInterval(timer);
-  }, [coreReady, windowVisible, refresh, settings.refresh_seconds]);
+  }, [coreReady, windowVisible, poll, settings.refresh_seconds]);
+  useEffect(() => {
+    if (toolsEnabled && typeof tool === 'string') void poll();
+  }, [tool, toolsEnabled, poll]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if (
+        !(e.metaKey || e.ctrlKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        e.isComposing ||
+        e.defaultPrevented ||
+        document.querySelector('dialog[open]')
+      )
+        return;
+      if (e.key.toLowerCase() === 'k' && toolsEnabled) {
         e.preventDefault();
-        searchRef.current?.focus();
+        if (!e.repeat) setTool('launcher');
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === ',' && !batchBusy) {
+      if (e.key.toLowerCase() === 'f' && searchRef.current) {
+        e.preventDefault();
+        searchRef.current.focus();
+        searchRef.current.select();
+      }
+      if (e.key === ',' && !batchBusy) {
         e.preventDefault();
         setPage('settings');
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [batchBusy]);
+  }, [batchBusy, toolsEnabled]);
 
+  function registrationSaved() {
+    refreshDrafts();
+    setPorts([]);
+    setLastRefresh(null);
+    void refreshProjects();
+    void refresh();
+  }
+  const planActivity = usePlanActivity(windowVisible && coreReady, refresh);
+  const sessions = useSessions(currentServices, windowVisible && coreReady, refresh);
   const servicePorts = useMemo(() => ports.filter((p) => p.process_kind === 'SERVICE'), [ports]);
+  const listenerCount = useMemo(() => portRows(ports).length, [ports]);
   const projectServicePortCount = useMemo(
     () => new Set(servicePorts.filter((p) => p.project_id).map((p) => `${p.pid}:${p.port}`)).size,
     [servicePorts],
@@ -448,13 +654,19 @@ export default function App() {
   useEffect(() => {
     if (coreReady && category !== null && !categories.includes(category)) setCategory(null);
   }, [coreReady, category, categories]);
-  const isFiltered =
-    !!importedIds ||
-    !!query ||
-    filter !== 'ALL' ||
-    category !== null ||
-    portStatus !== 'ALL' ||
-    page !== 'all';
+  const hasProjectFilters =
+    !!query || filter !== 'ALL' || category !== null || portStatus !== 'ALL';
+  function clearProjectFilters() {
+    setSelectedProjectIds([]);
+    setQuery('');
+    setFilter('ALL');
+    setCategory(null);
+    setPortStatus('ALL');
+  }
+  function openScan() {
+    setTool(null);
+    setScanOpen(true);
+  }
   useEffect(() => {
     if (batchBusy) return;
     const visible = new Set(filtered.map((project) => project.id));
@@ -488,19 +700,23 @@ export default function App() {
     setSelectedProjectIds([]);
   }
 
+  async function saveProject(project: Project) {
+    setProjects(
+      await call<Project[]>('edit_project', {
+        edit: {
+          id: project.id,
+          name: project.name,
+          default_ide: project.default_ide,
+          category: project.category,
+          is_favorite: project.is_favorite,
+        },
+      }),
+    );
+  }
+
   async function update(project: Project) {
     try {
-      setProjects(
-        await call<Project[]>('edit_project', {
-          edit: {
-            id: project.id,
-            name: project.name,
-            default_ide: project.default_ide,
-            category: project.category,
-            is_favorite: project.is_favorite,
-          },
-        }),
-      );
+      await saveProject(project);
     } catch (e) {
       report(e);
       throw e;
@@ -530,6 +746,7 @@ export default function App() {
     endBatch();
     setImportedIds(null);
     setPortReturn(null);
+    setProjectPort(null);
     setPage(next);
     setServiceProjectId('');
     setPortFocus(null);
@@ -540,6 +757,63 @@ export default function App() {
     setCategory(null);
   }
 
+  function openProjectServices(id: string) {
+    setTool(null);
+    navigate('services');
+    setServiceProjectId(id);
+    // Quick targets are consumed once on mount, including repeated visits on the same page.
+    setQuickSequence((n) => n + 1);
+  }
+  function openQuickTarget(target: QuickTarget) {
+    openProjectServices(target.projectId ?? '');
+    setServicesView(target.kind === 'plan' ? 'plans' : 'services');
+    setQuickTarget(target);
+  }
+  function trackRun(run: ServiceRun, name: string) {
+    const notice = {
+      runId: run.id,
+      serviceId: run.service_id,
+      projectId: run.project_id,
+      state: run.state,
+      name,
+    };
+    setNotices((previous) =>
+      [notice, ...previous.filter((n) => n.serviceId !== run.service_id)].slice(0, 6),
+    );
+    void refresh();
+  }
+  async function stopFromOverview(view: ServiceView) {
+    const run = view.current_run;
+    if (
+      !toolsEnabled ||
+      !run ||
+      !['STARTING', 'RUNNING', 'READY'].includes(run.state) ||
+      run.service_id !== view.definition.id ||
+      run.project_id !== view.definition.project_id
+    )
+      return;
+    setActionBusy(true);
+    try {
+      const stopped = await call<ServiceRun>('stop_service', {
+        id: view.definition.id,
+        runId: run.id,
+      });
+      trackRun(stopped, view.definition.name);
+    } catch (error) {
+      report(error);
+      void refresh();
+    } finally {
+      setActionBusy(false);
+    }
+  }
+  function inspectService({ definition }: ServiceView) {
+    openQuickTarget({
+      kind: 'service',
+      id: definition.id,
+      projectId: definition.project_id,
+      start: false,
+    });
+  }
   function serviceNavigation() {
     return (
       <nav className="service-section-switch" aria-label={t('服务管理视图')}>
@@ -570,15 +844,38 @@ export default function App() {
     { id: 'all' as const, icon: Folder, count: projects.length },
     { id: 'favorites' as const, icon: Star, count: favorites },
   ];
-  const isWorkbenchPage = ['all', 'favorites', 'ports', 'services'].includes(page);
+  const isWorkbenchPage = ['overview', 'all', 'favorites', 'ports', 'tasks', 'services'].includes(
+    page,
+  );
   const projectTotal = page === 'favorites' ? favorites : projects.length;
-  const serviceProject =
-    page === 'services' && servicesView === 'services'
-      ? projects.find((project) => project.id === serviceProjectId)
-      : undefined;
+  const emptyLibrary = coreReady && !projectTotal && !batchMode;
+  const listeningTotal = projects.filter(
+    (p) => (page !== 'favorites' || p.is_favorite) && projectListeners.has(p.id),
+  ).length;
   const portFilterHint = lastRefresh
     ? t('仅统计已识别的服务监听，未检测到不代表项目已停止；全部监听见端口管理。')
     : t('端口状态尚未获取，获取成功后可按监听状态筛选。');
+
+  function inspectProjectPort(projectId: string, port: number | null) {
+    if (batchMode || !coreReady || !lastRefresh) return;
+    setPortReturn(null);
+    setProjectPort({
+      page: page === 'favorites' ? 'favorites' : 'all',
+      scrollTop: projectResults.current?.scrollTop ?? 0,
+      filters: {
+        scope: 'ALL',
+        project: projectId,
+        family: 'ALL',
+        runtime: 'ALL',
+        kind: 'SERVICE',
+        source: 'ALL',
+        query: port === null ? '' : `:${port}`,
+        more: false,
+      },
+    });
+    setPortFocus(port === null ? null : projectPortPid(servicePorts, projectId, port));
+    setPage('ports');
+  }
 
   function renderProjects(items: Project[]) {
     return (
@@ -592,14 +889,13 @@ export default function App() {
           </div>
         )}
         {items.map((project) => {
+          const subtitle = !isGrouped && project.category;
           const listening = lastRefresh ? projectListeners.get(project.id) : undefined;
-          const portLabels = listening
-            ? [...listening.ports].sort((a, b) => a - b).map((port) => `:${port}`)
-            : [];
+          const portNumbers = listening ? [...listening.ports].sort((a, b) => a - b) : [];
           const status = listening
             ? t('发现 {{0}} 个服务监听进程，实际端口 {{1}}', [
                 listening.pids.size,
-                portLabels.join(', '),
+                portNumbers.map((port) => `:${port}`).join(', '),
               ])
             : lastRefresh
               ? t('未检测到服务监听')
@@ -634,16 +930,7 @@ export default function App() {
                   <ProjectGlyph type={project.project_type} />
                   <span>
                     <strong>{project.name}</strong>
-                    <span className="project-subtitle">
-                      {(!isGrouped && project.category) ||
-                        (project.components?.some((c) => c.runnable)
-                          ? t('{{0}} 个服务', [
-                              project.components.filter(
-                                (c) => c.runnable && c.canonical_path !== project.canonical_path,
-                              ).length || 1,
-                            ])
-                          : t('本地项目'))}
-                    </span>
+                    {subtitle && <span className="project-subtitle">{subtitle}</span>}
                   </span>
                 </button>
                 <button
@@ -675,11 +962,33 @@ export default function App() {
                   <>
                     <span className="project-status-description">{status}</span>
                     <span className="status-dot" aria-hidden="true" />
-                    <span className="project-port-chips" aria-hidden="true">
-                      {portLabels.slice(0, 3).map((label) => (
-                        <span key={label}>{label}</span>
-                      ))}
-                      {portLabels.length > 3 && <span>+{portLabels.length - 3}</span>}
+                    <span className="project-port-chips">
+                      {portNumbers.slice(0, 3).map((port) => {
+                        const label = t('查看 {{0}} 的监听端口 {{1}}', [project.name, port]);
+                        return (
+                          <button
+                            type="button"
+                            key={port}
+                            title={label}
+                            aria-label={label}
+                            disabled={batchMode || !coreReady}
+                            onClick={() => inspectProjectPort(project.id, port)}
+                          >
+                            :{port}
+                          </button>
+                        );
+                      })}
+                      {portNumbers.length > 3 && (
+                        <button
+                          type="button"
+                          disabled={batchMode || !coreReady}
+                          title={t('查看 {{0}} 的全部服务监听', [project.name])}
+                          aria-label={t('查看 {{0}} 的全部服务监听', [project.name])}
+                          onClick={() => inspectProjectPort(project.id, null)}
+                        >
+                          +{portNumbers.length - 3}
+                        </button>
+                      )}
                     </span>
                   </>
                 ) : lastRefresh ? (
@@ -694,21 +1003,21 @@ export default function App() {
               <div
                 className={`project-card-bottom ${project.pages?.length ? 'with-project-pages' : ''}`}
               >
-                <button
-                  className="text-button project-service-trigger"
-                  title={t('服务')}
-                  aria-label={t('服务')}
+                <ProjectServices
+                  project={project}
+                  saved={currentServices ? (savedByProject.get(project.id) ?? []) : null}
+                  drafts={projectDrafts ? (projectDrafts[project.id] ?? null) : undefined}
+                  ports={servicePortIndex}
                   disabled={batchBusy}
-                  onClick={() => {
+                  open={(id) => {
                     endBatch();
                     setServiceProjectId(project.id);
                     setServicesView('services');
+                    if (id)
+                      setQuickTarget({ kind: 'service', projectId: project.id, id, start: false });
                     setPage('services');
                   }}
-                >
-                  <SquareTerminal size={14} />
-                  <span>{t('服务')}</span>
-                </button>
+                />
                 <ProjectPagesMenu
                   project={project}
                   services={pageServices}
@@ -745,14 +1054,19 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell ${isWorkbenchPage ? 'app-shell-workbench' : ''}`}>
+    <div
+      className="app-shell"
+      data-motion={windowVisible && !reduced ? 'on' : 'off'}
+      data-atmosphere={atmosphere.value.scene}
+    >
+      <Scenery value={atmosphere.value} visible={windowVisible} reduced={reduced} />
       <aside className="sidebar">
         <a
           className="brand"
           href="#"
           onClick={(e) => {
             e.preventDefault();
-            navigate('all');
+            navigate('overview');
           }}
           aria-label={t('DevNook 首页')}
         >
@@ -767,11 +1081,21 @@ export default function App() {
           <span>DevNook</span>
         </a>
         <nav aria-label={t('主导航')}>
+          <button
+            aria-current={page === 'overview' ? 'page' : undefined}
+            className={`nav-item ${page === 'overview' ? 'selected' : ''}`}
+            disabled={batchBusy}
+            onClick={() => navigate('overview')}
+          >
+            <LayoutDashboard size={18} />
+            <span>{t(pageNames.overview)}</span>
+          </button>
           {nav.map(({ id, icon: Icon, count }) => (
             <button
               key={id}
               disabled={batchBusy}
               onClick={() => navigate(id)}
+              aria-current={page === id ? 'page' : undefined}
               className={`nav-item ${page === id ? 'selected' : ''}`}
             >
               <Icon size={18} />
@@ -780,6 +1104,7 @@ export default function App() {
             </button>
           ))}
           <button
+            aria-current={page === 'services' ? 'page' : undefined}
             className={'nav-item ' + (page === 'services' ? 'selected' : '')}
             disabled={batchBusy}
             onClick={() => navigate('services')}
@@ -804,6 +1129,7 @@ export default function App() {
             ) : null}
           </button>
           <button
+            aria-current={page === 'ports' ? 'page' : undefined}
             className={`nav-item ${page === 'ports' ? 'selected' : ''}`}
             disabled={batchBusy}
             onClick={() => navigate('ports')}
@@ -814,20 +1140,43 @@ export default function App() {
               <span className="nav-count">{projectServicePortCount}</span>
             )}
           </button>
+          <button
+            aria-current={page === 'tasks' ? 'page' : undefined}
+            className={`nav-item tasks-nav ${page === 'tasks' ? 'selected' : ''}`}
+            disabled={batchBusy}
+            onClick={() => navigate('tasks')}
+          >
+            <CalendarClock size={18} />
+            <span>{t('后台任务')}</span>
+          </button>
           <div className="sidebar-divider" aria-hidden="true" />
           <button
+            aria-current={page === 'integrations' ? 'page' : undefined}
             className={`nav-item ${page === 'integrations' ? 'selected' : ''}`}
             disabled={batchBusy}
             onClick={() => navigate('integrations')}
           >
             <Sparkles size={18} />
             <span>{t('AI 集成')}</span>
-            <span className="nav-badge nav-badge-accent">Skill</span>
           </button>
         </nav>
         <div className="sidebar-bottom">
+          <Activities
+            notices={notices}
+            plan={planActivity}
+            restore={sessions}
+            services={currentServices}
+            visible={windowVisible}
+            disabled={!toolsEnabled}
+            inspect={openQuickTarget}
+            openRestore={() => setTool('restore')}
+            dismiss={(id) =>
+              setNotices((previous) => previous.filter((notice) => notice.runId !== id))
+            }
+          />
           <nav aria-label={t('工具与设置')}>
             <button
+              aria-current={page === 'settings' ? 'page' : undefined}
               className={`nav-item ${page === 'settings' ? 'selected' : ''}`}
               onClick={() => navigate('settings')}
             >
@@ -836,50 +1185,150 @@ export default function App() {
               <span className="key-hint">⌘ ,</span>
             </button>
           </nav>
-          <div className="local-status" role="status" aria-label={t('后台连接状态')}>
-            <span className={`status-dot ${coreReady ? '' : 'inactive'}`} />
-            <span>
-              {native
-                ? coreReady
-                  ? t('后台已连接')
-                  : connectingCore
-                    ? t('正在连接后台')
-                    : t('后台未连接')
-                : t('浏览器界面预览')}
-            </span>
-          </div>
+          {native && coreReady && health !== 'online' && (
+            <div
+              className="local-status"
+              role="status"
+              aria-label={t('本地引擎状态')}
+              data-health={health}
+            >
+              <span className="status-dot" />
+              <span>{connectionLabel}</span>
+              <button
+                className="icon-button"
+                disabled={refreshing}
+                title={t(offline ? '重新连接' : '重试')}
+                aria-label={t(offline ? '重新连接' : '重试')}
+                onClick={() => void poll()}
+              >
+                <RefreshCw size={13} />
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 
       <div className="main-shell">
+        {toolsEnabled &&
+          typeof tool === 'string' &&
+          (tool === 'restore' ? (
+            <SessionRestore
+              sessions={sessions}
+              projects={projects}
+              services={currentServices}
+              close={() => setTool(null)}
+              inspect={inspectService}
+            />
+          ) : tool === 'launcher' ? (
+            <Launcher
+              shortcut={globalShortcut.shortcut}
+              ports={lastRefresh ? servicePorts : null}
+              inspect={(pid) => {
+                setTool(null);
+                navigate('ports');
+                setPortFocus(pid);
+              }}
+              openPage={(project, page) => {
+                setTool(null);
+                void openShortcutPage(project, page, notify).catch(report);
+              }}
+              scan={openScan}
+              pins={currentGroup(shortcutGroups.value).pins}
+              projects={projects}
+              services={currentServices}
+              close={globalShortcut.dismiss}
+              openProject={openProjectServices}
+              openTarget={openQuickTarget}
+            />
+          ) : (
+            <DependencyGraph
+              projects={projects}
+              services={currentServices}
+              close={() => setTool(null)}
+              inspect={inspectService}
+            />
+          ))}
+        {sceneOpen && (
+          <Modal
+            title={t('工作台外观')}
+            close={() => setSceneOpen(false)}
+            className="atmosphere-dialog"
+          >
+            <div className="modal-body">
+              <AtmosphereSettings
+                preference={atmosphere}
+                appearance={appearance}
+                changeAppearance={changeAppearance}
+              />
+              {storageError && (
+                <p role="alert">{t('已切换外观，但当前无法保存选择；重新打开后可能恢复默认。')}</p>
+              )}
+            </div>
+          </Modal>
+        )}
         <header className="topbar">
-          <div className="breadcrumb">
-            {serviceProject ? (
-              <>
-                <span>{t('服务管理')}</span>
-                <ChevronRight size={12} aria-hidden="true" />
-                <strong title={serviceProject.name}>{serviceProject.name}</strong>
-              </>
-            ) : (
-              <span>{t('工作台')}</span>
-            )}
-          </div>
+          <h1>{t(pageNames[page])}</h1>
+          {page === 'services' && serviceNavigation()}
           <div className="topbar-right">
+            <button
+              className="launch-trigger"
+              aria-label={t('快速启动')}
+              title={
+                globalShortcut.shortcut
+                  ? t('全局快速启动') + ' · ' + globalShortcut.shortcut
+                  : t('快速启动')
+              }
+              disabled={!toolsEnabled}
+              aria-keyshortcuts="Meta+K Control+K"
+              onClick={() => setTool('launcher')}
+            >
+              <Search size={16} />
+              <span>{t('快速启动')}</span>
+              <kbd>⌘ K</kbd>
+            </button>
+            <button
+              className="icon-button"
+              disabled={!toolsEnabled}
+              onClick={() => setTool('graph')}
+              title={t('服务依赖图')}
+              aria-label={t('服务依赖图')}
+            >
+              <Workflow size={17} />
+            </button>
+            <button
+              className="icon-button"
+              aria-label={t('动态背景')}
+              title={t('动态背景')}
+              onClick={() => setSceneOpen(true)}
+            >
+              <Palette size={17} />
+            </button>
             <AppearanceToggle appearance={appearance} change={changeAppearance} />
             <button
               className="icon-button"
               aria-label={t('关于 DevNook')}
-              onClick={() => navigate('settings')}
+              title={t('关于 DevNook')}
+              onClick={() => {
+                if (batchBusy) return;
+                setToast('');
+                navigate('settings');
+                requestAnimationFrame(() => {
+                  const about = pageRef.current?.querySelector<HTMLElement>('.about-block');
+                  about?.focus({ preventScroll: true });
+                  about?.scrollIntoView({ block: 'end' });
+                });
+              }}
             >
               <CircleHelp size={18} />
             </button>
           </div>
         </header>
         <main
+          ref={pageRef}
           className={
             isWorkbenchPage
-              ? `workbench-page ${page === 'ports' ? 'ports-page' : page === 'services' ? (servicesView === 'plans' ? 'plans-workbench' : 'services-workbench') : 'projects-page'}`
-              : undefined
+              ? `workbench-page ${page === 'overview' ? 'overview-page' : page === 'ports' ? 'ports-page' : page === 'tasks' ? 'tasks-page' : page === 'services' ? (servicesView === 'plans' ? 'plans-workbench' : 'services-workbench') : 'projects-page'}`
+              : 'preferences-page'
           }
         >
           {!native && (
@@ -889,21 +1338,34 @@ export default function App() {
               <code>pnpm tauri dev</code>
             </div>
           )}
-          {native && !coreReady && (
+          {coreReady && (offline || serviceError) && (
+            <div className="error-banner" role="alert">
+              <span>
+                {connectionLabel} · {t(probeError || serviceError || portError)}
+                {lastHealthy &&
+                  ' · ' +
+                    t('上次完整更新 {{0}}', [
+                      lastHealthy.toLocaleTimeString(dateLocale(), { hour12: false }),
+                    ])}
+              </span>
+              <button className="button small" disabled={refreshing} onClick={() => void poll()}>
+                {t(offline ? '重新连接' : '重试')}
+              </button>
+            </div>
+          )}
+          {native && !coreReady && (page !== 'overview' || !connectingCore) && (
             <section
               className="connection-banner"
               role={connectionError ? 'alert' : 'status'}
-              aria-label={t('Core 连接状态')}
+              aria-label={t('本地引擎状态')}
             >
               <div>
-                <strong>
-                  {connectingCore ? t('正在连接本地 Core…') : t('暂时无法连接本地 Core')}
-                </strong>
-                {connectionError && <p>{t(connectionError)}</p>}
-                {connectionError.includes('协议版本不一致') && (
+                <strong>{connectionLabel}</strong>
+                {connectionError && health !== 'incompatible' && <p>{t(connectionError)}</p>}
+                {health === 'incompatible' && (
                   <p>
                     {t(
-                      '请在旧版中正常停止托管服务并退出旧应用。等后台正常退出后，点击“重新连接”。项目和服务配置会保留。',
+                      '请在旧版中正常停止托管服务并退出旧应用。等本地引擎正常退出后，点击“重新连接”。项目和服务配置会保留。',
                     )}
                   </p>
                 )}
@@ -931,67 +1393,73 @@ export default function App() {
               </button>
             </div>
           )}
-          {page !== 'services' && page !== 'ports' && (
+          {(((page === 'all' || page === 'favorites') && !emptyLibrary) ||
+            page === 'integrations') && (
             <div
-              className={`page-heading ${page !== 'settings' && page !== 'integrations' ? 'page-heading-compact' : ''}`}
+              className={`page-heading ${page !== 'integrations' ? 'page-heading-compact' : ''}`}
             >
               <div className="page-heading-main">
-                <h1>{t(pageNames[page])}</h1>
-                {page === 'settings' ? (
-                  <p>{t('让 DevNook 适应你的开发习惯。')}</p>
-                ) : page === 'integrations' ? (
-                  <p>{t('用 Agent Skill 让 AI 助手一键盘点登记项目和服务配置。')}</p>
+                {page === 'integrations' ? (
+                  <p>{t('把指令发给 AI 助手，再回到这里核对并保存。')}</p>
                 ) : (
                   !batchMode && (
-                    <div className="heading-stats" role="group" aria-label={t('工作台')}>
+                    <div className="heading-stats">
+                      <div className="segmented-control" role="group" aria-label={t('端口状态')}>
+                        <button
+                          type="button"
+                          className="heading-stat-pill"
+                          aria-pressed={portStatus === 'ALL'}
+                          title={t('显示全部项目')}
+                          onClick={() => setPortStatus('ALL')}
+                        >
+                          <Folder size={13} aria-hidden="true" />
+                          <span>{page === 'favorites' ? t('已收藏') : t('本地项目')}</span>
+                          <strong>{coreReady ? projectTotal : '—'}</strong>
+                        </button>
+                        <button
+                          type="button"
+                          className="heading-stat-pill listening-stat"
+                          disabled={!lastRefresh}
+                          aria-pressed={portStatus === 'LISTENING'}
+                          data-listening={!!lastRefresh && listeningTotal > 0}
+                          title={t('筛选正在监听的项目')}
+                          onClick={() =>
+                            setPortStatus((current) =>
+                              current === 'LISTENING' ? 'ALL' : 'LISTENING',
+                            )
+                          }
+                        >
+                          <Activity size={13} aria-hidden="true" />
+                          <span>{t('监听中')}</span>
+                          <strong>{lastRefresh ? listeningTotal : '—'}</strong>
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        className={`heading-stat-pill ${portStatus === 'ALL' ? 'active' : ''}`}
-                        title={t('显示全部项目')}
-                        onClick={() => setPortStatus('ALL')}
-                      >
-                        <Folder size={13} aria-hidden="true" />
-                        <span>{t('本地项目')}</span>
-                        <strong>{coreReady ? projects.length : '—'}</strong>
-                      </button>
-                      <button
-                        type="button"
-                        className={`heading-stat-pill listening-stat ${portStatus === 'LISTENING' ? 'active' : ''}`}
-                        disabled={!lastRefresh}
-                        data-listening={!!lastRefresh && projectListeners.size > 0}
-                        title={t('筛选正在监听的项目')}
-                        onClick={() =>
-                          setPortStatus((current) =>
-                            current === 'LISTENING' ? 'ALL' : 'LISTENING',
-                          )
-                        }
-                      >
-                        <Activity size={13} aria-hidden="true" />
-                        <span>{t('监听中')}</span>
-                        <strong>{lastRefresh ? projectListeners.size : '—'}</strong>
-                      </button>
-                      <button
-                        type="button"
-                        className="heading-stat-pill"
+                        className="heading-stat-pill text-button all-listeners"
                         disabled={!coreReady}
                         title={t('查看全部监听端口')}
                         onClick={() => navigate('ports')}
                       >
                         <Network size={13} aria-hidden="true" />
-                        <span>{t('TCP 绑定')}</span>
-                        <strong>{lastRefresh ? ports.length : '—'}</strong>
+                        <span>{t('TCP 监听项')}</span>
+                        <strong>{lastRefresh ? listenerCount : '—'}</strong>
+                        <ChevronRight size={13} aria-hidden="true" />
                       </button>
                     </div>
                   )
                 )}
               </div>
-              {page !== 'settings' && page !== 'integrations' && (
+              {page !== 'integrations' && (
                 <div className="heading-actions">
                   <button
                     className={`button secondary small ${refreshing ? 'loading' : ''}`}
                     aria-label={t('刷新')}
                     title={t('刷新')}
-                    onClick={() => void Promise.all([refresh(), refreshProjects()])}
+                    onClick={() => {
+                      void refresh();
+                      void refreshProjects().then(refreshDrafts);
+                    }}
                     disabled={!coreReady || refreshing}
                   >
                     <RefreshCw size={14} className={refreshing ? 'spin' : ''} />
@@ -999,7 +1467,7 @@ export default function App() {
                   </button>
                   <button
                     className="button primary small"
-                    onClick={() => setScanOpen(true)}
+                    onClick={openScan}
                     disabled={!coreReady || batchBusy}
                   >
                     <Plus size={15} />
@@ -1012,6 +1480,9 @@ export default function App() {
 
           {page === 'settings' ? (
             <SettingsPage
+              engineStatus={connectionLabel}
+              globalShortcut={globalShortcut}
+              atmosphere={atmosphere}
               appearance={appearance}
               changeAppearance={changeAppearance}
               appearanceStorageError={storageError}
@@ -1027,28 +1498,43 @@ export default function App() {
                 setSettings(s);
                 notify(t('设置已保存'));
               }}
+            />
+          ) : page === 'tasks' ? (
+            <BackgroundTasks
+              visible={coreReady && windowVisible && !offline}
+              searchRef={searchRef}
+              openProject={openProjectServices}
+              notify={notify}
               report={report}
             />
           ) : page === 'integrations' ? (
-            <AdvancedIntegrations report={report} notify={notify} />
+            <AdvancedIntegrations
+              report={report}
+              notify={notify}
+              visible={windowVisible && !scanOpen}
+              saved={registrationSaved}
+            />
           ) : page === 'services' ? (
             <section className="service-management">
-              {servicesView === 'plans' && (
-                <header className="service-management-header">
-                  <h1 className="service-page-title">{t('服务管理')}</h1>
-                  {serviceNavigation()}
-                </header>
-              )}
               {servicesView === 'plans' ? (
                 <WorkspacesPage
+                  onRun={planActivity.track}
+                  key={quickSequence}
+                  graphId={tool && typeof tool === 'object' ? tool.planId : null}
+                  showGraph={(id) => setTool(id ? { planId: id } : null)}
+                  inspectService={inspectService}
+                  quickTarget={quickTarget}
                   projects={projects}
-                  disabled={!coreReady || !windowVisible}
+                  disabled={!coreReady || offline || !windowVisible}
                   report={report}
                   notify={notify}
                 />
               ) : (
                 <ServicesPage
-                  navigation={serviceNavigation()}
+                  scan={openScan}
+                  searchRef={searchRef}
+                  key={quickSequence}
+                  quickTarget={quickTarget}
                   navigationRequest={mainNavigation}
                   navigationHandled={navigationHandled}
                   projects={projects}
@@ -1057,7 +1543,7 @@ export default function App() {
                   lastRefresh={lastRefresh}
                   refreshingPorts={refreshing}
                   refreshPorts={refresh}
-                  disabled={!coreReady || !windowVisible}
+                  disabled={!coreReady || offline || !windowVisible}
                   projectId={serviceProjectId}
                   portServiceId={portReturn?.serviceId}
                   returnToPorts={portReturn ? () => setPage('ports') : undefined}
@@ -1071,6 +1557,7 @@ export default function App() {
                   }}
                   showAllServices={() => setServiceProjectId('')}
                   openIntegrations={() => navigate('integrations')}
+                  onRun={trackRun}
                   report={report}
                   notify={notify}
                 />
@@ -1078,7 +1565,7 @@ export default function App() {
             </section>
           ) : (
             <>
-              {portError && (
+              {portError && !offline && (
                 <div className="error-banner" role="alert">
                   <span>
                     {t('监听状态不可用：')}
@@ -1089,10 +1576,55 @@ export default function App() {
                   </button>
                 </div>
               )}
-              {page === 'ports' ? (
+              {page === 'overview' ? (
+                <Overview
+                  shortcutGroups={shortcutGroups}
+                  hasSession={sessions.tracking || sessions.history.length > 0}
+                  restore={
+                    <SessionButton
+                      sessions={sessions}
+                      open={() => setTool('restore')}
+                      disabled={!toolsEnabled}
+                    />
+                  }
+                  loading={native && (coreReady ? !snapshotLoaded : connectingCore)}
+                  serviceViews={currentServices}
+                  visible={windowVisible}
+                  openTarget={openQuickTarget}
+                  ports={servicePorts}
+                  offline={offline}
+                  stop={stopFromOverview}
+                  busy={!toolsEnabled}
+                  projects={projects}
+                  lastRefresh={lastRefresh}
+                  refreshing={refreshing}
+                  ready={coreReady}
+                  refresh={refresh}
+                  searchRef={searchRef}
+                  scan={openScan}
+                  browseProjects={() => navigate('all')}
+                  quickLaunch={() => setTool('launcher')}
+                  inspect={(pid) => {
+                    navigate('ports');
+                    setPortFocus(pid);
+                  }}
+                  openProject={openProjectServices}
+                />
+              ) : page === 'ports' ? (
                 <PortsPage
+                  key={projectPort ? 'project' : 'all'}
                   initialPid={portFocus}
-                  initialFilters={portReturn?.filters}
+                  initialFilters={portReturn?.filters ?? projectPort?.filters}
+                  backToProjects={
+                    projectPort
+                      ? () => {
+                          setPortReturn(null);
+                          setPortFocus(null);
+                          setServiceProjectId('');
+                          setPage(projectPort.page);
+                        }
+                      : undefined
+                  }
                   openService={(detail, filters) => {
                     if (!detail.service_id || !detail.project_id) return;
                     setPortReturn({ serviceId: detail.service_id, filters });
@@ -1104,8 +1636,6 @@ export default function App() {
                   openProject={launch}
                   ports={ports}
                   projects={projects}
-                  query={query}
-                  setQuery={setQuery}
                   searchRef={searchRef}
                   refresh={refresh}
                   lastRefresh={lastRefresh}
@@ -1115,6 +1645,20 @@ export default function App() {
                   notify={notify}
                   disabled={!coreReady}
                 />
+              ) : emptyLibrary ? (
+                projects.length ? (
+                  <EmptyState
+                    icon={<Star size={32} />}
+                    title={t('还没有收藏项目')}
+                    description={t('在项目旁点星标，把常用项目放在这里。')}
+                  >
+                    <button className="button secondary" onClick={() => navigate('all')}>
+                      {t('查看全部项目')}
+                    </button>
+                  </EmptyState>
+                ) : (
+                  <ProjectWelcome scan={openScan} />
+                )
               ) : (
                 <section className="projects-section">
                   <div className="project-toolbar">
@@ -1131,7 +1675,23 @@ export default function App() {
                           setQuery(e.target.value);
                         }}
                       />
-                      <kbd>⌘ K</kbd>
+                      {query ? (
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={t('清除搜索')}
+                          disabled={batchBusy}
+                          onClick={() => {
+                            setSelectedProjectIds([]);
+                            setQuery('');
+                            searchRef.current?.focus();
+                          }}
+                        >
+                          <X size={14} />
+                        </button>
+                      ) : (
+                        <kbd>⌘ F</kbd>
+                      )}
                     </div>
                     <div className="toolbar-controls">
                       <Select
@@ -1251,7 +1811,7 @@ export default function App() {
                         </span>
                       </div>
                     ) : (
-                      <span className="project-result-count">
+                      <div className="project-result-count">
                         {!coreReady
                           ? '—'
                           : filtered.length === projectTotal
@@ -1259,7 +1819,16 @@ export default function App() {
                               ? t('1 个项目')
                               : t('{{0}} 个项目', [projectTotal])
                             : `${filtered.length} / ${projectTotal}`}
-                      </span>
+                        {hasProjectFilters && filtered.length > 0 && (
+                          <button
+                            type="button"
+                            className="text-button clear-filters"
+                            onClick={clearProjectFilters}
+                          >
+                            {t('清除筛选')}
+                          </button>
+                        )}
+                      </div>
                     )}
                     <div className="project-presentation-controls">
                       <button
@@ -1323,6 +1892,7 @@ export default function App() {
                   )}
                   <div
                     className="project-results"
+                    ref={projectResults}
                     role="region"
                     aria-label={t('项目列表')}
                     tabIndex={0}
@@ -1330,28 +1900,36 @@ export default function App() {
                   >
                     {filtered.length === 0 ? (
                       <EmptyState
+                        icon={<Search size={28} />}
                         title={
-                          native && !coreReady
+                          !coreReady
                             ? connectingCore
                               ? t('正在读取项目库')
                               : t('项目库暂不可用')
                             : portStatus !== 'ALL' && !lastRefresh
                               ? t('端口状态暂不可用')
-                              : undefined
+                              : t('没有找到匹配的项目')
                         }
                         description={
-                          native && !coreReady
+                          !coreReady
                             ? t('连接成功后会显示已保存的项目；已有档案不会被清空。')
                             : portStatus !== 'ALL' && !lastRefresh
                               ? t(
                                   '无法判断项目是否存在监听端口，请重试读取，或将端口状态切回“全部”。',
                                 )
-                              : undefined
+                              : t('试试其他关键词，或调整项目筛选条件。')
                         }
-                        filtered={isFiltered || (native && !coreReady)}
-                        scan={() => setScanOpen(true)}
-                        disabled={!coreReady}
-                      />
+                      >
+                        {coreReady && hasProjectFilters && (
+                          <button
+                            className="button secondary small"
+                            disabled={batchBusy}
+                            onClick={clearProjectFilters}
+                          >
+                            {t('清除筛选')}
+                          </button>
+                        )}
+                      </EmptyState>
                     ) : isGrouped ? (
                       <div className="project-groups">
                         {projectGroups.map(([name, items]) => {
@@ -1428,12 +2006,14 @@ export default function App() {
       </div>
       {toast && (
         <div className="toast" role="status">
-          <Check size={17} />
+          <Info size={17} />
           {t(toast)}
         </div>
       )}
       {scanOpen && (
         <ScanModal
+          visible={windowVisible}
+          saved={registrationSaved}
           settings={settings}
           close={() => setScanOpen(false)}
           notify={notify}
@@ -1449,6 +2029,7 @@ export default function App() {
             notify(t('项目目录已登记'));
           }}
           imported={(p, paths) => {
+            refreshDrafts();
             setProjects(p);
             const selectedPaths = new Set(paths);
             const imported = p.filter((item) => selectedPaths.has(item.canonical_path));
@@ -1489,7 +2070,7 @@ export default function App() {
           close={() => setEditing(null)}
           launch={launch}
           save={async (p) => {
-            await update(p);
+            await saveProject(p);
             setEditing(null);
             notify(t('项目档案已保存'));
           }}
@@ -1497,7 +2078,6 @@ export default function App() {
             setRemoving(editing);
             setEditing(null);
           }}
-          report={report}
           notify={notify}
         />
       )}
@@ -1576,11 +2156,18 @@ function RemoveProjectDialog({
     <Modal
       title={t('移除项目档案？')}
       subtitle={t('仅移除 DevNook 中的记录，项目目录和源码会保留。')}
-      close={() => !busy && close()}
+      className="project-removal"
+      busy={busy}
+      close={close}
     >
       <div className="modal-body form-stack">
-        <strong>{project.name}</strong>
-        <code>{project.canonical_path}</code>
+        <div className="removal-identity">
+          <ProjectGlyph type={project.project_type} />
+          <div>
+            <strong>{project.name}</strong>
+            <code>{project.canonical_path}</code>
+          </div>
+        </div>
         {affected ? (
           <>
             <strong>{t('将归档 {{0}} 个服务配置', [affected.length])}</strong>
@@ -1640,7 +2227,6 @@ function ProjectModal({
   save,
   launch,
   remove,
-  report,
   notify,
 }: {
   project: Project;
@@ -1655,122 +2241,143 @@ function ProjectModal({
   save: (p: Project) => Promise<void>;
   launch: (p: Project, target?: string) => Promise<void>;
   remove: () => void;
-  report: (e: unknown) => void;
   notify: (s: string) => void;
 }) {
   const [edit, setEdit] = useState(project);
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
   return (
-    <Modal title={t('编辑项目')} subtitle={t('整理项目偏好，源目录保持原样。')} close={close}>
-      <form
-        id="project-preferences"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          try {
-            await save({ ...edit, category: edit.category.trim() });
-          } catch (e) {
-            report(e);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <div className="modal-body form-stack">
-          <label>
-            {t('项目名称')}
-            <input
-              required
-              maxLength={160}
-              value={edit.name}
-              onChange={(e) => setEdit({ ...edit, name: e.target.value })}
-            />
-          </label>
-          <label>
-            {t('项目路径')}
-            <div className="path-with-copy">
-              <code>{project.canonical_path}</code>
-              <CopyButton
-                text={project.canonical_path}
-                done={() => notify(t('路径已复制'))}
-                failed={report}
-              />
-            </div>
-          </label>
-          <div className="form-row">
+    <Modal
+      className="project-editor"
+      busy={busy}
+      title={t('编辑项目')}
+      subtitle={t('整理项目偏好，源目录保持原样。')}
+      close={close}
+    >
+      <div className="project-editor-content">
+        <form
+          id="project-preferences"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (busy) return;
+            setFailure('');
+            setBusy(true);
+            try {
+              await save({ ...edit, category: edit.category.trim() });
+            } catch (e) {
+              setFailure(errorText(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <div className="modal-body form-stack">
             <label>
-              {t('默认开发应用')}
-              <AppSelect
-                value={edit.default_ide}
-                preference={catalog?.project_defaults[project.id]}
-                apps={catalog?.apps || []}
-                onChange={(default_ide) => setEdit({ ...edit, default_ide })}
-                choose={chooseApp}
-                refresh={refreshApps}
-                busy={appsLoading}
+              {t('项目名称')}
+              <input
+                required
+                maxLength={160}
                 disabled={busy}
+                value={edit.name}
+                onChange={(e) => setEdit({ ...edit, name: e.target.value })}
               />
-              {appsError && (
-                <span className="field-hint" role="alert">
-                  {t(appsError)}
-                </span>
-              )}
             </label>
-            <div className="form-field">
-              <label htmlFor="project-category">{t('分类')}</label>
-              <CategoryPicker
-                id="project-category"
-                value={edit.category}
-                categories={categories}
-                change={(category) => setEdit({ ...edit, category })}
+            <div className="project-location">
+              <span>{t('项目路径')}</span>
+              <div className="path-with-copy">
+                <code>{project.canonical_path}</code>
+                <CopyButton
+                  text={project.canonical_path}
+                  done={() => {
+                    setFailure('');
+                    notify(t('路径已复制'));
+                  }}
+                  failed={(e) => setFailure(errorText(e))}
+                />
+              </div>
+            </div>
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor="project-ide">{t('默认开发应用')}</label>
+                <AppSelect
+                  id="project-ide"
+                  value={edit.default_ide}
+                  preference={catalog?.project_defaults[project.id]}
+                  apps={catalog?.apps || []}
+                  onChange={(default_ide) => setEdit({ ...edit, default_ide })}
+                  choose={chooseApp}
+                  refresh={refreshApps}
+                  busy={appsLoading}
+                  disabled={busy}
+                />
+                {appsError && (
+                  <span className="field-hint" role="alert">
+                    {t(appsError)}
+                  </span>
+                )}
+              </div>
+              <div className="form-field">
+                <label htmlFor="project-category">{t('分类')}</label>
+                <CategoryPicker
+                  id="project-category"
+                  value={edit.category}
+                  categories={categories}
+                  change={(category) => setEdit({ ...edit, category })}
+                  disabled={busy}
+                />
+              </div>
+            </div>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
                 disabled={busy}
+                checked={edit.is_favorite}
+                onChange={(e) => setEdit({ ...edit, is_favorite: e.target.checked })}
               />
+              {t('收藏这个项目')}
+            </label>
+            <div className="project-shortcuts">
+              <button type="button" className="button secondary" onClick={() => void launch(edit)}>
+                <Code2 size={16} />
+                {t('打开开发应用')}
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => void launch(project, 'FINDER')}
+              >
+                <FolderOpen size={16} />
+                Finder
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => void launch(project, 'TERMINAL')}
+              >
+                <SquareTerminal size={16} />
+                {t('终端')}
+              </button>
             </div>
           </div>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={edit.is_favorite}
-              onChange={(e) => setEdit({ ...edit, is_favorite: e.target.checked })}
-            />
-            {t('收藏这个项目')}
-          </label>
-          <div className="project-shortcuts">
-            <button type="button" className="button secondary" onClick={() => void launch(edit)}>
-              <Code2 size={16} />
-              {t('打开开发应用')}
-            </button>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => void launch(project, 'FINDER')}
-            >
-              <FolderOpen size={16} />
-              Finder
-            </button>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => void launch(project, 'TERMINAL')}
-            >
-              <SquareTerminal size={16} />
-              {t('终端')}
-            </button>
-          </div>
+        </form>
+        <ProjectPagesEditor project={project} changed={pageChanged} notify={notify} />
+      </div>
+      {failure && (
+        <div className="project-edit-error" role="alert">
+          {t(failure)}
         </div>
-      </form>
-      <ProjectPagesEditor project={project} changed={pageChanged} notify={notify} />
+      )}
       <div className="modal-actions">
-        <button type="button" className="text-button danger-text" onClick={remove}>
+        <button type="button" className="text-button danger-text" disabled={busy} onClick={remove}>
           <Trash2 size={14} />
           {t('移除档案')}
         </button>
         <span className="flex-spacer" />
-        <button type="button" className="button secondary" onClick={close}>
+        <button type="button" className="button secondary" disabled={busy} onClick={close}>
           {t('取消')}
         </button>
         <button type="submit" form="project-preferences" className="button primary" disabled={busy}>
-          {t('保存更改')}
+          {busy ? t('正在保存…') : t('保存更改')}
         </button>
       </div>
     </Modal>
@@ -1780,12 +2387,11 @@ function ProjectModal({
 function PortsPage({
   initialPid,
   initialFilters,
+  backToProjects,
   openService,
   openProject,
   ports,
   projects,
-  query,
-  setQuery,
   searchRef,
   refresh,
   lastRefresh,
@@ -1797,12 +2403,11 @@ function PortsPage({
 }: {
   initialPid: number | null;
   initialFilters?: PortSearchOptions;
+  backToProjects?: () => void;
   openService: (detail: ProcessDetail, filters: PortSearchOptions) => void;
   openProject: (project: Project) => Promise<void>;
   ports: PortBinding[];
   projects: Project[];
-  query: string;
-  setQuery: (s: string) => void;
   searchRef: React.RefObject<HTMLInputElement | null>;
   refresh: () => Promise<void>;
   lastRefresh: Date | null;
@@ -1812,9 +2417,10 @@ function PortsPage({
   notify: (s: string) => void;
   disabled: boolean;
 }) {
+  const [query, setQuery] = useState(initialFilters?.query ?? '');
   const [selected, setSelected] = useState<number | null>(initialPid);
   const [inspected, setDetail] = useState<ProcessDetail | null>(null);
-  const detail = inspected?.pid === selected ? inspected : null;
+
   const [loading, setLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
   const [stop, setStop] = useState<StopPreview | null>(null);
@@ -1848,38 +2454,6 @@ function PortsPage({
     setSelected(initialPid);
   }, [initialPid]);
   const hasSnapshot = !disabled && !snapshotError && lastRefresh !== null;
-  const selectedBindings = ports.filter((p) => p.pid === selected);
-  const bindingKey = JSON.stringify(
-    selectedBindings
-      .map((p) => [p.port, p.address, p.family, p.source, p.service_id, p.project_id])
-      .sort(),
-  );
-  const listening = selectedBindings.length > 0;
-  useEffect(() => {
-    if (selected !== null && hasSnapshot && listening) void choose(selected);
-    else setDetail(null);
-    return () => {
-      requestRef.current++;
-    };
-  }, [selected, hasSnapshot, listening, bindingKey, choose]);
-  const selectionStatus =
-    selected === null
-      ? ''
-      : !hasSnapshot
-        ? snapshotError
-          ? t('监听快照读取失败，暂时无法核对所选进程。')
-          : t('等待监听快照')
-        : !listening
-          ? t('最新快照未发现此 PID 的 TCP 监听。')
-          : '';
-  const linkedProject = projects.find(
-    (p) => p.id === detail?.project_id && selectedBindings.some((b) => b.project_id === p.id),
-  );
-  const linkedService =
-    detail?.source === 'DEVNOOK' &&
-    detail.service_id &&
-    selectedBindings.some((b) => b.source === 'DEVNOOK' && b.service_id === detail.service_id);
-  const nameOf = (id: string | null) => projects.find((p) => p.id === id)?.name || t('未关联项目');
   const allRows = portRows(ports);
   const managedCount = allRows.filter((p) => p.source === 'DEVNOOK').length;
   const projectCount = allRows.filter(
@@ -1906,6 +2480,54 @@ function PortsPage({
   const total = allRows.length;
   const advancedCount = [runtime, kind, source].filter((v) => v !== 'ALL').length;
 
+  const hasFilters =
+    !!query ||
+    scopeFilter !== 'ALL' ||
+    projectFilter !== 'ALL' ||
+    family !== 'ALL' ||
+    advancedCount > 0;
+  const selectedBindings = ports.filter((p) => p.pid === selected);
+  const bindingKey = JSON.stringify(
+    selectedBindings
+      .map((p) => [p.port, p.address, p.family, p.source, p.service_id, p.project_id])
+      .sort(),
+  );
+  const listening = selectedBindings.length > 0;
+  const filteredOut = listening && !rows.some((row) => row.pid === selected);
+  const detail = !filteredOut && inspected?.pid === selected ? inspected : null;
+  const inspector = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (inspector.current) inspector.current.scrollTop = 0;
+  }, [selected]);
+  useEffect(() => {
+    if (filteredOut) {
+      setSelected(null);
+      setDetailError('');
+      setLoading(false);
+    } else if (selected !== null && hasSnapshot && listening) void choose(selected);
+    else setDetail(null);
+    return () => {
+      requestRef.current++;
+    };
+  }, [selected, hasSnapshot, listening, filteredOut, bindingKey, choose]);
+  const selectionStatus =
+    selected === null
+      ? ''
+      : !hasSnapshot
+        ? snapshotError
+          ? t('监听快照读取失败，暂时无法核对所选进程。')
+          : t('等待监听快照')
+        : !listening
+          ? t('最新快照未发现此 PID 的 TCP 监听。')
+          : '';
+  const linkedProject = projects.find(
+    (p) => p.id === detail?.project_id && selectedBindings.some((b) => b.project_id === p.id),
+  );
+  const linkedService =
+    detail?.source === 'DEVNOOK' &&
+    detail.service_id &&
+    selectedBindings.some((b) => b.source === 'DEVNOOK' && b.service_id === detail.service_id);
+  const nameOf = (id: string | null) => projects.find((p) => p.id === id)?.name || t('未关联项目');
   function selectScope(next: 'ALL' | 'MANAGED' | 'PROJECT' | 'SYSTEM') {
     setScopeFilter(next);
     if (next === 'MANAGED') {
@@ -1923,16 +2545,43 @@ function PortsPage({
     <section className="ports-section">
       <header className="ports-header">
         <div className="ports-heading">
-          <h1>{t('端口管理')}</h1>
+          {backToProjects && (
+            <button
+              type="button"
+              className="button secondary small ports-back"
+              aria-label={t('返回项目列表')}
+              title={t('返回项目列表')}
+              onClick={backToProjects}
+            >
+              <ArrowLeft size={14} />
+              <span>{t('返回项目列表')}</span>
+            </button>
+          )}
           <p className="ports-result-count" role="status">
             {t('当前结果')} <strong>{hasSnapshot ? rows.length : '—'}</strong> {t('/ 总数')}{' '}
             <strong>{hasSnapshot ? total : '—'}</strong>
           </p>
+          {hasFilters && (
+            <button
+              className="text-button clear-filters"
+              onClick={() => {
+                setQuery('');
+                setScopeFilter('ALL');
+                setProjectFilter('ALL');
+                setFamily('ALL');
+                setRuntime('ALL');
+                setKind('ALL');
+                setSource('ALL');
+              }}
+            >
+              {t('清除筛选')}
+            </button>
+          )}
         </div>
         <div className="ports-header-actions">
           <span className="ports-updated">
             {disabled
-              ? t('等待后台连接')
+              ? t('等待本地引擎就绪')
               : refreshing
                 ? hasSnapshot
                   ? t('正在刷新 · 上次更新于 ')
@@ -1959,39 +2608,39 @@ function PortsPage({
           </button>
         </div>
       </header>
-      <div className="port-scope-tabs" role="tablist" aria-label={t('快捷分类筛选')}>
+      <div
+        className="port-scope-tabs segmented-control"
+        role="group"
+        aria-label={t('快捷分类筛选')}
+      >
         <button
           type="button"
-          role="tab"
-          aria-selected={scopeFilter === 'ALL'}
-          className={`port-scope-tab ${scopeFilter === 'ALL' ? 'active' : ''}`}
+          aria-pressed={scopeFilter === 'ALL'}
+          className="port-scope-tab"
           onClick={() => selectScope('ALL')}
         >
           {t('全部')} <span className="tab-count">{hasSnapshot ? total : '—'}</span>
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={scopeFilter === 'MANAGED'}
-          className={`port-scope-tab ${scopeFilter === 'MANAGED' ? 'active' : ''}`}
+          aria-pressed={scopeFilter === 'MANAGED'}
+          className="port-scope-tab"
           onClick={() => selectScope('MANAGED')}
         >
           {t('DevNook 托管')} <span className="tab-count">{hasSnapshot ? managedCount : '—'}</span>
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={scopeFilter === 'PROJECT'}
-          className={`port-scope-tab ${scopeFilter === 'PROJECT' ? 'active' : ''}`}
+          aria-pressed={scopeFilter === 'PROJECT'}
+          className="port-scope-tab"
           onClick={() => selectScope('PROJECT')}
         >
           {t('项目关联')} <span className="tab-count">{hasSnapshot ? projectCount : '—'}</span>
         </button>
         <button
           type="button"
-          role="tab"
-          aria-selected={scopeFilter === 'SYSTEM'}
-          className={`port-scope-tab ${scopeFilter === 'SYSTEM' ? 'active' : ''}`}
+          aria-pressed={scopeFilter === 'SYSTEM'}
+          className="port-scope-tab"
           onClick={() => selectScope('SYSTEM')}
         >
           {t('系统与未关联')} <span className="tab-count">{hasSnapshot ? systemCount : '—'}</span>
@@ -2007,6 +2656,21 @@ function PortsPage({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          {query ? (
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('清除搜索')}
+              onClick={() => {
+                setQuery('');
+                searchRef.current?.focus();
+              }}
+            >
+              <X size={14} />
+            </button>
+          ) : (
+            <kbd>⌘ F</kbd>
+          )}
         </div>
         <Select
           aria-label={t('按项目筛选端口')}
@@ -2068,20 +2732,6 @@ function PortsPage({
               { value: 'OBSERVED', label: t('外部发现') },
             ]}
           />
-          <button
-            className="text-button"
-            onClick={() => {
-              setQuery('');
-              setScopeFilter('ALL');
-              setProjectFilter('ALL');
-              setFamily('ALL');
-              setRuntime('ALL');
-              setKind('ALL');
-              setSource('ALL');
-            }}
-          >
-            {t('清除筛选')}
-          </button>
           <span className="field-hint">
             {t('运行时按进程名分组；未核验的启动工具统一归为外部。')}
           </span>
@@ -2091,60 +2741,45 @@ function PortsPage({
         {t('按 PID + 端口计数，IPv4 / IPv6 与多地址合并；含系统和开发工具。')}
       </p>
       <div className="ports-workspace">
-        <div className="port-list" role="region" aria-label={t('TCP 监听端口列表')} tabIndex={0}>
-          <div className="port-list-header">
-            <span>{t('TCP 监听项')}</span>
-          </div>
-          {rows.length === 0 ? (
-            <div className="port-list-empty">
-              <Network size={27} strokeWidth={1.3} />
-              <p>
-                {disabled
-                  ? t('等待桌面 Core 连接')
-                  : snapshotError
-                    ? t('监听快照读取失败，请重试')
-                    : !lastRefresh
-                      ? t('等待监听快照')
-                      : t('没有匹配的监听端口')}
-              </p>
+        {rows.length > 0 && (
+          <div className="port-list" role="region" aria-label={t('TCP 监听端口列表')} tabIndex={0}>
+            <div className="port-list-header">
+              <span>{t('TCP 监听项')}</span>
             </div>
-          ) : (
-            rows.map((p) => (
+            {rows.map((p) => (
               <button
                 key={`${p.pid}:${p.port}`}
                 className={`port-row ${selected === p.pid ? 'selected' : ''}`}
+                aria-pressed={selected === p.pid}
                 data-color={projectColor(p.project_id)}
                 onClick={() => (selected === p.pid ? void choose(p.pid) : setSelected(p.pid))}
               >
                 <div className="port-number">
                   <span className="status-dot" aria-hidden="true" />
                   <strong className="port-chip">:{p.port}</strong>
-                  <span>{p.name}</span>
-                </div>
-                <div className="port-meta">
-                  <span>{nameOf(p.project_id)}</span>
-                  <span>PID {p.pid}</span>
-                </div>
-                <span className="port-source">
+                  <span className="port-process">{p.name}</span>
                   <span
                     className={`source-label ${p.source === 'DEVNOOK' ? 'managed' : 'external'}`}
                   >
-                    {p.source === 'DEVNOOK' ? t('DevNook 托管') : t('外部发现')}
+                    {p.source === 'DEVNOOK' ? t('托管') : t('外部')}
                   </span>
-                  <span>
-                    {p.family}
-                    {ports.some(
-                      (b) => b.pid === p.pid && b.port === p.port && b.family !== p.family,
-                    )
-                      ? t(' + 双栈')
-                      : ''}
-                  </span>
-                </span>
+                </div>
+                <div className="port-meta">
+                  <span>{nameOf(p.project_id)}</span>
+                  <span>{p.dualStack ? 'IPv4 / IPv6' : p.family}</span>
+                  <span>PID {p.pid}</span>
+                </div>
               </button>
-            ))
-          )}
-        </div>
-        <div className="process-panel" role="region" aria-label={t('进程详情')} tabIndex={0}>
+            ))}
+          </div>
+        )}
+        <div
+          className="process-panel"
+          ref={inspector}
+          role="region"
+          aria-label={t('进程详情')}
+          tabIndex={0}
+        >
           {selectionStatus ? (
             <div className="process-placeholder" role="status">
               <Unplug size={29} />
@@ -2172,17 +2807,39 @@ function PortsPage({
                 </button>
               )}
             </div>
+          ) : !detail && !rows.length ? (
+            <div className="process-placeholder" role="status">
+              {hasFilters && hasSnapshot ? (
+                <Search size={28} />
+              ) : (
+                <Network size={30} strokeWidth={1.4} />
+              )}
+              <h3>
+                {disabled
+                  ? t('等待本地引擎就绪')
+                  : snapshotError
+                    ? t('监听快照读取失败，请重试')
+                    : !hasSnapshot
+                      ? t('等待监听快照')
+                      : hasFilters
+                        ? t('没有匹配的监听端口')
+                        : t('未检测到 TCP 监听')}
+              </h3>
+              {hasSnapshot && (
+                <p>
+                  {hasFilters
+                    ? t('试试其他关键词，或清除端口筛选。')
+                    : t('服务开始监听后，端口和进程会自动出现在这里。')}
+                </p>
+              )}
+            </div>
           ) : !detail ? (
             <div className="process-placeholder">
               <div className="process-placeholder-icon">
                 <SquareTerminal size={32} strokeWidth={1.2} />
               </div>
-              <h3>{t('每个端口，都有来处。')}</h3>
-              <p>
-                {t('选择左侧的监听端口，')}
-                <br />
-                {t('查看进程、工作目录与项目归属。')}
-              </p>
+              <h3>{t('选择监听端口')}</h3>
+              <p>{t('查看进程、工作目录与项目归属。')}</p>
               <span className="read-only-note">
                 <ShieldCheck size={13} />
                 {t('未知进程默认只读')}
@@ -2192,19 +2849,22 @@ function PortsPage({
             <>
               <div className="process-panel-heading">
                 <span className="process-avatar">
-                  <SquareTerminal size={25} />
+                  <SquareTerminal size={21} />
                 </span>
-                <div>
-                  <span className="eyebrow">PROCESS INSPECTOR</span>
+                <div className="process-identity">
                   <h2>
-                    {detail.project_id && nameOf(detail.project_id) !== t('未关联项目')
-                      ? `${nameOf(detail.project_id)} · ${detail.name}`
-                      : detail.name}
+                    <span className="process-name" title={detail.name}>
+                      {detail.name}
+                    </span>
+                    <span>PID {detail.pid}</span>
                   </h2>
-                  <span className="field-hint">
-                    PID {detail.pid} ·{' '}
-                    {detail.source === 'DEVNOOK' ? t('DevNook 托管') : t('外部发现')}
-                  </span>
+                  <div>
+                    <Folder size={13} />
+                    <span className="process-project" title={nameOf(detail.project_id)}>
+                      {nameOf(detail.project_id)}
+                    </span>
+                    <span>· {detail.source === 'DEVNOOK' ? t('DevNook 托管') : t('外部发现')}</span>
+                  </div>
                 </div>
                 <button
                   className="icon-button"
@@ -2218,9 +2878,10 @@ function PortsPage({
                 <div className="service-actions">
                   {linkedService && (
                     <button
-                      className="button secondary small"
+                      className="button primary small"
                       onClick={() =>
                         openService(detail, {
+                          query,
                           scope: scopeFilter,
                           project: projectFilter,
                           family,
@@ -2231,6 +2892,7 @@ function PortsPage({
                         })
                       }
                     >
+                      <SquareTerminal size={14} />
                       {t('查看服务与日志')}
                     </button>
                   )}
@@ -2239,21 +2901,40 @@ function PortsPage({
                       className="button secondary small"
                       onClick={() => void openProject(linkedProject)}
                     >
+                      <FolderOpen size={14} />
                       {t('用默认应用打开项目')}
                     </button>
                   )}
                 </div>
               )}
               <div className="process-binding-tags" data-color={projectColor(detail.project_id)}>
-                {detail.bindings.map((b, i) => (
-                  <span key={`${b.family}:${b.address}:${b.port}:${i}`}>
-                    <span className="status-dot" />
-                    <code>
-                      {b.address}:{b.port}
-                    </code>
-                    <small>{b.family}</small>
-                  </span>
-                ))}
+                {detail.bindings.map((b, i) => {
+                  const address = listenerAddress(b);
+                  const label = t('复制监听地址 {{0}}', [address]);
+                  return (
+                    <button
+                      type="button"
+                      key={`${b.family}:${address}:${i}`}
+                      aria-label={label}
+                      title={label}
+                      onClick={async () => {
+                        try {
+                          if (!navigator.clipboard)
+                            throw new Error(t('无法访问剪贴板，请手动选择文字复制。'));
+                          await navigator.clipboard.writeText(address);
+                          notify(t('监听地址已复制'));
+                        } catch (error) {
+                          report(error);
+                        }
+                      }}
+                    >
+                      <span className="status-dot" />
+                      <code>{address}</code>
+                      <small>{b.family}</small>
+                      <Copy size={12} aria-hidden="true" />
+                    </button>
+                  );
+                })}
               </div>
               <dl className="process-fields">
                 <div>
@@ -2268,7 +2949,13 @@ function PortsPage({
                   </dd>
                 </div>
                 <div>
-                  <dt>Executable</dt>
+                  <dt>{t('工作目录')}</dt>
+                  <dd>
+                    <code>{detail.cwd || t('不可访问或权限不足')}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t('可执行文件')}</dt>
                   <dd>
                     <code>{detail.executable || t('不可访问')}</code>
                   </dd>
@@ -2304,12 +2991,6 @@ function PortsPage({
                   ) : null}
                 </div>
                 <div>
-                  <dt>{t('工作目录')}</dt>
-                  <dd>
-                    <code>{detail.cwd || t('不可访问或权限不足')}</code>
-                  </dd>
-                </div>
-                <div>
                   <dt>{t('启动时间')}</dt>
                   <dd>{detail.start_time}</dd>
                 </div>
@@ -2324,7 +3005,7 @@ function PortsPage({
                       : t('当前无监听绑定')}
                   </dd>
                 </div>
-                <div>
+                <div className="process-ownership">
                   <dt>
                     {t('项目归属')}
                     <span
@@ -2498,6 +3179,9 @@ function PortsPage({
 }
 
 function SettingsPage({
+  engineStatus,
+  globalShortcut,
+  atmosphere,
   appearance,
   changeAppearance,
   appearanceStorageError,
@@ -2509,8 +3193,10 @@ function SettingsPage({
   refreshApps,
   disabled,
   onSave,
-  report,
 }: {
+  engineStatus: string;
+  globalShortcut: ReturnType<typeof useGlobalShortcut>;
+  atmosphere: AtmospherePreference;
   appearance: Appearance;
   changeAppearance: (appearance: Appearance) => void;
   appearanceStorageError: boolean;
@@ -2522,10 +3208,10 @@ function SettingsPage({
   refreshApps: () => Promise<void>;
   disabled: boolean;
   onSave: (s: Settings) => Promise<void>;
-  report: (e: unknown) => void;
 }) {
   const [edit, setEdit] = useState(settings);
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [appVersion, setAppVersion] = useState('');
   useEffect(() => {
     if (!native) return;
@@ -2534,32 +3220,75 @@ function SettingsPage({
     });
   }, []);
   useEffect(() => setEdit(settings), [settings]);
+  const dirty = (Object.keys(edit) as (keyof Settings)[]).some(
+    (key) => settings[key] !== edit[key],
+  );
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (disabled || busy || !dirty) return;
+    setSaveError('');
     setBusy(true);
     try {
       await onSave(edit);
     } catch (e) {
-      report(e);
+      setSaveError(errorText(e));
     } finally {
       setBusy(false);
     }
   }
   return (
-    <div className="settings-page">
-      <form onSubmit={(e) => void submit(e)}>
+    <div className="settings-page preferences">
+      <div className="preference-heading">
+        <h2>{t('界面偏好')}</h2>
+        <span>{t('立即生效，自动保存在本机')}</span>
+      </div>
+      <div className="local-preferences">
         <LanguageSettings />
+        <ShortcutSettings settings={globalShortcut} />
         <AppearanceSettings
           appearance={appearance}
           change={changeAppearance}
           storageError={appearanceStorageError}
         />
+        <AtmosphereSettings preference={atmosphere} appearance={appearance} />
+      </div>
+      <form
+        id="development-settings"
+        onSubmit={(e) => void submit(e)}
+        onChange={() => setSaveError('')}
+        onInvalid={(e) => {
+          const details = (e.target as HTMLElement).closest('details');
+          if (details) details.open = true;
+        }}
+      >
+        <div className="preference-heading">
+          <h2>{t('开发设置')}</h2>
+          <span>{t('保存后生效')}</span>
+        </div>
         <section className="settings-section">
           <div className="settings-section-title">
             <FolderSearch size={20} />
             <div>
               <h2>{t('发现与刷新')}</h2>
-              <p>{t('控制扫描范围与系统快照的更新节奏。')}</p>
+            </div>
+          </div>
+          <div className="setting-row">
+            <label htmlFor="refresh-setting">
+              {t('自动刷新间隔')}
+              <span>{t('每隔 2–60 秒刷新一次服务与端口状态。')}</span>
+            </label>
+            <div className="setting-number">
+              <input
+                id="refresh-setting"
+                type="number"
+                min={2}
+                max={60}
+                required
+                disabled={disabled || busy}
+                value={edit.refresh_seconds || ''}
+                onChange={(e) => setEdit({ ...edit, refresh_seconds: Number(e.target.value) })}
+              />
+              <span>{t('秒')}</span>
             </div>
           </div>
           <details className="settings-advanced">
@@ -2567,47 +3296,35 @@ function SettingsPage({
             <div className="setting-row">
               <label htmlFor="depth-setting">
                 {t('深度补扫的默认层数')}
-                <span>{t('默认按项目特征扫描；仅在扫描高级设置启用补扫后使用。')}</span>
+                <span>{t('仅在扫描时开启深度补扫后使用，可选 1–12 层。')}</span>
               </label>
-              <input
-                id="depth-setting"
-                type="number"
-                min={1}
-                max={12}
-                required
-                value={edit.scan_depth}
-                onChange={(e) => setEdit({ ...edit, scan_depth: Number(e.target.value) })}
-              />
+              <div className="setting-number">
+                <input
+                  id="depth-setting"
+                  type="number"
+                  min={1}
+                  max={12}
+                  required
+                  disabled={disabled || busy}
+                  value={edit.scan_depth || ''}
+                  onChange={(e) => setEdit({ ...edit, scan_depth: Number(e.target.value) })}
+                />
+                <span>{t('层')}</span>
+              </div>
             </div>
           </details>
-          <div className="setting-row">
-            <label htmlFor="refresh-setting">
-              {t('自动刷新间隔')}
-              <span>{t('监听端口刷新间隔，单位为秒。')}</span>
-            </label>
-            <input
-              id="refresh-setting"
-              type="number"
-              min={2}
-              max={60}
-              required
-              value={edit.refresh_seconds}
-              onChange={(e) => setEdit({ ...edit, refresh_seconds: Number(e.target.value) })}
-            />
-          </div>
         </section>
         <section className="settings-section">
           <div className="settings-section-title">
             <Code2 size={20} />
             <div>
               <h2>{t('开发应用偏好')}</h2>
-              <p>{t('直接打开项目，沿用你习惯的开发方式。')}</p>
             </div>
           </div>
           <div className="setting-row">
             <label htmlFor="default-ide">
               {t('默认开发应用')}
-              <span>{t('新导入项目统一沿用此设置；项目自己的选择优先，Java 项目也一样。')}</span>
+              <span>{t('新项目使用此应用，已单独设置的项目保持原选择。')}</span>
             </label>
             <AppSelect
               id="default-ide"
@@ -2624,11 +3341,7 @@ function SettingsPage({
           <div className="setting-row">
             <label htmlFor="default-terminal">
               {t('默认终端应用')}
-              <span>
-                {t(
-                  '项目卡片与编辑弹窗中的“在终端打开”将优先使用此终端（支持 Ghostty、Warp、iTerm2 等）。',
-                )}
-              </span>
+              <span>{t('从项目打开终端时使用。')}</span>
             </label>
             <TerminalSelect
               id="default-terminal"
@@ -2668,6 +3381,7 @@ function SettingsPage({
                 </label>
                 <input
                   id={key}
+                  disabled={disabled || busy}
                   placeholder={`/Applications/${name === 'VS Code' ? 'Visual Studio Code' : name}.app`}
                   value={edit[key]}
                   onChange={(e) => setEdit({ ...edit, [key]: e.target.value })}
@@ -2676,18 +3390,40 @@ function SettingsPage({
             ))}
           </details>
         </section>
-        <div className="settings-save">
-          <span>
-            <ShieldCheck size={14} />
-            {t('设置仅保存在当前设备')}
-          </span>
-          <button className="button primary" disabled={disabled || busy} type="submit">
-            {busy ? t('正在保存…') : t('保存设置')}
-          </button>
-        </div>
       </form>
+      <div className="settings-save" data-dirty={dirty}>
+        {saveError && dirty ? (
+          <span role="alert">{t(saveError)}</span>
+        ) : (
+          <span role="status">
+            <ShieldCheck size={14} />
+            {dirty ? t('开发设置有未保存的更改') : t('设置仅保存在当前设备')}
+          </span>
+        )}
+        {dirty && (
+          <button
+            type="button"
+            className="button secondary"
+            disabled={busy}
+            onClick={() => {
+              setSaveError('');
+              setEdit(settings);
+            }}
+          >
+            {t('撤销更改')}
+          </button>
+        )}
+        <button
+          className="button primary"
+          disabled={disabled || busy || !dirty}
+          type="submit"
+          form="development-settings"
+        >
+          {busy ? t('正在保存…') : t('保存设置')}
+        </button>
+      </div>
 
-      <section className="about-block">
+      <section className="about-block" tabIndex={-1} aria-label={t('关于 DevNook')}>
         <img
           className="brand-mark"
           src="/devnook.svg"
@@ -2698,8 +3434,20 @@ function SettingsPage({
         />
         <div>
           <strong>DevNook {appVersion && <span>v{appVersion}</span>}</strong>
-          <p>Your Local Development Workspace</p>
-          <p>{t('管理本地项目、服务和端口，支持通过 Agent Skill 与 AI 助手协同登记。')}</p>
+          <p>
+            {t(
+              'DevNook 在本机管理项目、服务和端口。项目记录和设置保存在这台 Mac 上，无需注册账号。',
+            )}
+          </p>
+          <details
+            onToggle={(e) => {
+              if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: 'nearest' });
+            }}
+          >
+            <summary>{t('诊断信息')}</summary>
+            <p role="status">{engineStatus}</p>
+            <p>{t('本地引擎负责读取端口和管理服务。关闭窗口后，已启动的服务仍可继续运行。')}</p>
+          </details>
         </div>
       </section>
     </div>

@@ -140,7 +140,7 @@ export function ExistingConfigurationChoice({
         )}
         {setup.handoff_supported === false && (
           <p className="field-hint">
-            {t('当前后台不支持切换托管；可先查看已有配置，更新 Core 后再预览。')}
+            {t('当前本地引擎不支持切换托管；可先查看已有配置，更新 DevNook 后再预览。')}
           </p>
         )}
         <button type="button" className="text-button" disabled={busy} onClick={create}>
