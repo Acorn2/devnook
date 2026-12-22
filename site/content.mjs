@@ -36,7 +36,7 @@ export const content = {
     allFeatures: '全部功能',
     newFeature: '新增',
     capTitle: '项目、服务和端口，都在 DevNook 里。',
-    capIntro: '下方介绍当前源码的功能。公开安装包的功能以对应版本的发布说明为准。',
+    capIntro: 'v0.1.14 新增最近使用排序、自定义项目链接，以及 AI 核实后直接保存配置和补齐地址。',
     eyebrow: '开源的 macOS 本地开发工作台',
     heading: ['启动一个项目，', '还要先开 IDE？'],
     intro: [
@@ -256,7 +256,7 @@ export const content = {
     newFeature: 'New',
     capTitle: 'Projects, services and ports in one workspace.',
     capIntro:
-      'These features describe the current source. Check the release notes for what each public installer includes.',
+      'Version 0.1.14 adds recent-use sorting, custom project links and direct saves for verified AI setup changes.',
     eyebrow: 'Open-source dev workspace for macOS',
     heading: ['Start your stack.', 'Skip the IDE.'],
     intro: [

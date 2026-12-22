@@ -11,7 +11,7 @@
 
 When you return to a project, open its repository, live site or deployment dashboard from the project library. Check the menu bar for running services, or use Quick Launch from any app to find a project by name or port.
 
-**Download v0.1.13 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.13)
+**Download v0.1.14 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.14)
 
 [![Simulated startup of PostgreSQL, Meridian API and Storefront, with ports and logs appearing as each becomes ready](site/assets/launchpad-en.gif)](https://acorn2.github.io/devnook/en/#try)
 
@@ -21,11 +21,11 @@ When you return to a project, open its repository, live site or deployment dashb
 
 Return to a project after two weeks and you may need to find the folder, look up the backend command and figure out who’s using port 3001. DevNook keeps those answers with the project. Write code in your preferred editor and use one place to start services, inspect logs and stop a run.
 
-**In the current source** · Sort projects by recent use and open repositories, product homepages and custom links from project cards or Quick Launch. An AI assistant can save verified service settings and fill missing project URLs. Check the release notes for the features in each public installer. [v0.1.13 release notes](docs/releases/v0.1.13.md)
+**New in v0.1.14** · Sort projects by recent use and open repositories, product homepages and custom links from project cards or Quick Launch. An AI assistant can save verified service settings and fill missing project URLs. [v0.1.14 release notes](docs/releases/v0.1.14.md)
 
 ### Your first session
 
-1. Verify the DMG against `SHA256SUMS` for Apple Silicon or `SHA256SUMS-x86_64` for Intel. Drag DevNook into Applications. Both downloads use ad-hoc signing and lack Developer ID signing and Apple notarization. macOS may block the first launch. [Verification guide](docs/releases/v0.1.13.md)
+1. Verify the DMG against `SHA256SUMS` for Apple Silicon or `SHA256SUMS-x86_64` for Intel. Drag DevNook into Applications. Both downloads use ad-hoc signing and lack Developer ID signing and Apple notarization. macOS may block the first launch. [Verification guide](docs/releases/v0.1.14.md)
 2. Scan a code directory and review the candidates. Import one project you already work on. Open its services, check the suggested command, working directory and expected port, then save.
 3. Confirm startup and check the actual listener and logs. For a multi-service project, set dependencies and readiness checks, then save a plan under **Services**. Next time, review the plan and confirm once.
 

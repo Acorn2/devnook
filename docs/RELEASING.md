@@ -21,7 +21,7 @@ Apple Silicon 本机默认构建的固定输出：
 
 ```text
 target/release/bundle/macos/DevNook.app
-target/release/bundle/dmg/DevNook_0.1.13_aarch64.dmg
+target/release/bundle/dmg/DevNook_0.1.14_aarch64.dmg
 target/release/bundle/dmg/SHA256SUMS
 ```
 
@@ -38,14 +38,14 @@ APPLE_SIGNING_IDENTITY=- CI=true pnpm tauri bundle --target x86_64-apple-darwin 
 node scripts/record-release.mjs --target x86_64-apple-darwin
 ```
 
-固定输出为 `target/x86_64-apple-darwin/release/bundle/` 下的 `macos/DevNook.app`、`dmg/DevNook_0.1.13_x64.dmg` 与 `dmg/SHA256SUMS-x86_64`。Rust target / 清单架构使用 `x86_64`，DMG 文件名沿用 Tauri 的 `x64`。显式 `--target aarch64-apple-darwin` 同样使用独立 target 目录；不指定 target 则从本机架构和默认 `target/release/` 登记。
+固定输出为 `target/x86_64-apple-darwin/release/bundle/` 下的 `macos/DevNook.app`、`dmg/DevNook_0.1.14_x64.dmg` 与 `dmg/SHA256SUMS-x86_64`。Rust target / 清单架构使用 `x86_64`，DMG 文件名沿用 Tauri 的 `x64`。显式 `--target aarch64-apple-darwin` 同样使用独立 target 目录；不指定 target 则从本机架构和默认 `target/release/` 登记。
 
 ## 校验
 
 ```sh
 sh scripts/rust-local.sh cargo test --release --workspace --locked
 codesign --verify --strict --deep target/release/bundle/macos/DevNook.app
-hdiutil verify target/release/bundle/dmg/DevNook_0.1.13_aarch64.dmg
+hdiutil verify target/release/bundle/dmg/DevNook_0.1.14_aarch64.dmg
 cd target/release/bundle/dmg
 shasum -a 256 -c SHA256SUMS
 ```
@@ -242,3 +242,12 @@ Apple Silicon 和 Intel 的 DMG 与校验文件均已从 GitHub Releases 重新�
 - Intel 安装包 [`DevNook_0.1.13_x64.dmg`](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_x64.dmg)，6,917,924 字节，SHA-256 `0ee8f745d80dd518a742bcd6eccb4e3a4347198df593224e08ab72f091fc8758`。校验文件 [`SHA256SUMS-x86_64`](https://github.com/Acorn2/devnook/releases/download/v0.1.13/SHA256SUMS-x86_64)。
 
 以上四个文件均已通过公开链接回下载，与本地发行文件逐一比对，两个架构的 `shasum -a 256 -c` 均通过。
+
+## v0.1.14 项目链接与 AI 直接保存
+
+[GitHub Release v0.1.14](https://github.com/Acorn2/devnook/releases/tag/v0.1.14) 提供 Apple Silicon 与 Intel 安装包。两份包均面向 macOS 12+，采用 ad-hoc 签名，尚未公证。功能与验证范围见[双语发布说明](releases/v0.1.14.md)。
+
+- Apple Silicon 安装包 [DevNook_0.1.14_aarch64.dmg](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_aarch64.dmg)，6,340,429 字节，SHA-256 `b2ad3fc54330e649e16279b7ab10d99b9aa32edf211ee44dc46044f3d868b88c`。[校验文件](https://github.com/Acorn2/devnook/releases/download/v0.1.14/SHA256SUMS)。
+- Intel Mac 安装包 [DevNook_0.1.14_x64.dmg](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_x64.dmg)，6,989,941 字节，SHA-256 `ff02f412076ab32cb5d2f4ebbaa571f5d3cb42d5f843136f6f532e02d0595e7a`。[校验文件](https://github.com/Acorn2/devnook/releases/download/v0.1.14/SHA256SUMS-x86_64)。
+
+四个公开资产均已重新下载，与本地发行文件逐一比对并通过两个架构的校验。
