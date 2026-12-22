@@ -65,6 +65,12 @@ AI 接入沿用 Node.js 20+ 内置模块、clap、serde_json、uuid 和 sha2。S
 
 批量桌面审阅复用主窗口 Tauri 命令、Core v10 本地接口和 React 视图。Core 只在内存中保留审阅清单、稳定序号、剩余队列与逐项结果，不新增数据库字段或前端持久化。
 
-多项目同步通过 Node.js Skill → 本机 CLI → Core 桌面批次，复用 v10 UDS、单服务校验与现有存储，不新增数据库字段和依赖。
+多项目同步沿用 Node.js Skill、本机 CLI、v10 UDS 与现有项目存储。registration_sync_preview 生成 CLI 批次，registration_batch_next 逐服务复核并保存。
 
 项目服务预览使用本机 Tauri 批量读取命令与 React 内存缓存，浮层通过 React Portal 避开列表裁剪。沿用 UDS v10 的项目读取接口，无数据库变更。
+
+## 项目外部链接
+
+沿用 url、serde_json、toml 和 SQLite 项目 JSON。macOS 使用 O_NOFOLLOW_ANY 限制链接识别时的文件打开，单文件最多 1 MiB。复用 v10 UDS，链接变更走 edit_project_links，其他项目偏好沿用 edit_project。未增加表或依赖。AI Skill 的可选 links 字段复用一次性登记预览和现有项目 JSON。
+
+最近使用沿用 SQLite 项目 payload，通过 json_set 原子更新 last_used_ms。自定义链接沿用 UUID、HTTP(S) 校验和 v10 的独立操作 edit_project_custom_links。桌面复用项目页面弹层、Select 及本地展示偏好，使用 Intl.RelativeTimeFormat 显示相对时间。无新增表或依赖。

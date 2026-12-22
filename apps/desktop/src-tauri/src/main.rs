@@ -5,6 +5,7 @@ use devnook_core::browser::{BrowserAddress, BrowserShortcut, BrowserTarget};
 use devnook_core::external_service::{
     ExternalServiceConfiguration, ExternalServiceHandoffPreview, ExternalStopOutcome,
 };
+use devnook_core::project_links::{DetectedProjectLinks, ProjectLinkKind};
 use devnook_core::{access::*, ipc::CoreClient as Core, model::*, service_model::*, workspace::*};
 use std::sync::Arc;
 use tauri::{Manager, State};
@@ -79,6 +80,21 @@ async fn open_project_page(
     page_id: String,
 ) -> Result<String, String> {
     run(core, move |c| c.open_project_page(&project_id, &page_id)).await
+}
+#[tauri::command]
+async fn open_project_link(
+    core: State<'_, Arc<Core>>,
+    project_id: String,
+    kind: ProjectLinkKind,
+) -> Result<String, String> {
+    run(core, move |c| c.open_project_link(&project_id, kind)).await
+}
+#[tauri::command]
+async fn detect_project_links(
+    core: State<'_, Arc<Core>>,
+    project_id: String,
+) -> Result<DetectedProjectLinks, String> {
+    run(core, move |c| c.detect_project_links(&project_id)).await
 }
 #[tauri::command]
 async fn get_settings(core: State<'_, Arc<Core>>) -> Result<Settings, String> {
@@ -546,6 +562,8 @@ fn main() {
             save_project_page,
             remove_project_page,
             open_project_page,
+            open_project_link,
+            detect_project_links,
             quick_launch::set_quick_launch_shortcut,
             quick_launch::restore_quick_launch_window,
             tray::open_main_window,

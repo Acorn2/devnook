@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { open } from '@tauri-apps/plugin-dialog';
-import { ArrowUpRight, ChevronDown, FileText, Plus } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, FileText, Plus, Link2, ExternalLink } from 'lucide-react';
 import { call } from './api';
 import { t } from './i18n';
 import { projectPageService, relativeHtmlSelection } from './ProjectPagePresentation';
@@ -34,6 +34,7 @@ export function ProjectPagesMenu({
   services,
   disabled,
   manage,
+  customLink,
   report,
   notify,
 }: {
@@ -41,17 +42,19 @@ export function ProjectPagesMenu({
   services: readonly ServiceDefinition[];
   disabled: boolean;
   manage: () => void;
+  customLink?: (id: string) => void;
   report: (error: unknown) => void;
   notify: (message: string) => void;
 }) {
-  const pages = project.pages ?? [];
+  const pages = customLink ? [] : (project.pages ?? []);
+  const links = customLink ? (project.custom_links ?? []) : [];
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const menuId = useId();
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [position, setPosition] = useState<CSSProperties>({});
-  const multiple = pages.length > 1;
+  const multiple = pages.length > 1 || links.length > 0;
   const visible = multiple && expanded && !disabled;
 
   function close(restore = false) {
@@ -115,14 +118,22 @@ export function ProjectPagesMenu({
     }
   }
 
-  if (!pages.length) return null;
-  const title = multiple ? t('项目页面') : t('打开页面 {{0}}', [pages[0].name]);
+  if (!pages.length && !links.length) return null;
+  const title = customLink
+    ? t('{{0}} 的更多链接', [project.name])
+    : multiple
+      ? t('项目页面')
+      : t('打开页面 {{0}}', [pages[0].name]);
   return (
     <>
       <button
         ref={trigger}
         type="button"
-        className="text-button project-pages-trigger"
+        className={
+          customLink
+            ? 'text-button project-pages-trigger custom-links-trigger'
+            : 'text-button project-pages-trigger'
+        }
         title={title}
         aria-label={title}
         aria-expanded={multiple ? visible : undefined}
@@ -139,9 +150,9 @@ export function ProjectPagesMenu({
           }
         }}
       >
-        <FileText size={15} />
-        <span>{multiple ? t('页面') : pages[0].name}</span>
-        {multiple && <ChevronDown size={12} />}
+        {customLink ? <Link2 size={16} /> : <FileText size={15} />}
+        <span>{customLink ? t('更多链接') : multiple ? t('页面') : pages[0].name}</span>
+        {!customLink && multiple && <ChevronDown size={12} />}
       </button>
       {visible &&
         createPortal(
@@ -150,7 +161,7 @@ export function ProjectPagesMenu({
             id={menuId}
             className="select-menu project-pages-menu"
             role="group"
-            aria-label={t('项目页面')}
+            aria-label={title}
             style={position}
             onBlur={(event) => {
               if (
@@ -174,6 +185,24 @@ export function ProjectPagesMenu({
               }
             }}
           >
+            {links.map((link) => (
+              <button
+                key={link.id}
+                type="button"
+                className="open-with-action project-pages-menu-item"
+                title={link.url}
+                onClick={() => {
+                  close(true);
+                  customLink?.(link.id);
+                }}
+              >
+                <ExternalLink size={15} />
+                <span>
+                  <strong>{link.name}</strong>
+                  <small>{link.url}</small>
+                </span>
+              </button>
+            ))}
             {pages.map((page) => (
               <button
                 type="button"
@@ -196,7 +225,7 @@ export function ProjectPagesMenu({
                 manage();
               }}
             >
-              {t('管理页面')}
+              {customLink ? t('管理链接') : t('管理页面')}
             </button>
           </div>,
           document.body,

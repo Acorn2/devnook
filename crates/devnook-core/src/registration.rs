@@ -10,6 +10,7 @@ mod targets;
 mod tests;
 use crate::{
     model::*,
+    project_links::{self, DetectedProjectLinks},
     project_pages,
     service_model::*,
     workspace::{self, WorkspaceGroup},
@@ -41,6 +42,8 @@ pub(crate) struct Pending {
 struct Manifest {
     project: ProjectRegisterInput,
     #[serde(default)]
+    links: Option<DetectedProjectLinks>,
+    #[serde(default)]
     services: Vec<Value>,
     #[serde(default)]
     workspaces: Vec<targets::Group>,
@@ -60,6 +63,7 @@ fn parse_manifest(plan: Value) -> Result<Manifest, String> {
 
 struct Prepared {
     project: Option<Project>,
+    links: Option<DetectedProjectLinks>,
     services: Vec<ServiceDefinition>,
     groups: Vec<WorkspaceGroup>,
     pages: Vec<ProjectPageInput>,
@@ -92,10 +96,15 @@ fn action(previous: Option<&Value>, next: &Value) -> Value {
 fn project_summary(p: &Project) -> Value {
     let c = &p.candidate;
     json!({"id":c.id,"path":c.canonical_path,"name":c.name,"category":p.category,
-    "project_type":c.project_type,"frameworks":c.frameworks})
+    "project_type":c.project_type,"frameworks":c.frameworks,
+    "repo_url":c.repo_url,"homepage_url":c.homepage_url})
 }
 
-fn project_action(old: Option<&Project>, input: &ProjectRegisterInput) -> (Value, Value) {
+fn project_action(
+    old: Option<&Project>,
+    input: &ProjectRegisterInput,
+    links: Option<&DetectedProjectLinks>,
+) -> (Value, Value) {
     let before = old.map(project_summary);
     let mut after = before.clone().unwrap_or_else(|| {
         json!({"path":input.path,
@@ -114,7 +123,68 @@ fn project_action(old: Option<&Project>, input: &ProjectRegisterInput) -> (Value
     if let Some(f) = input.frameworks.as_ref().filter(|f| !f.is_empty()) {
         after["frameworks"] = json!(f);
     }
+    if let Some(links) = links {
+        if let Some(url) = &links.repo_url {
+            after["repo_url"] = json!(url);
+        }
+        if let Some(url) = &links.homepage_url {
+            after["homepage_url"] = json!(url);
+        }
+    }
     (action(before.as_ref(), &after), after)
+}
+
+fn resolve_links(
+    root: &Path,
+    old: Option<&Project>,
+    supplied: &DetectedProjectLinks,
+    scan_root: Option<&Path>,
+) -> Result<DetectedProjectLinks, String> {
+    let validate = |raw: Option<&str>| -> Result<Option<String>, String> {
+        raw.map(|value| {
+            project_links::validate_external_url(value)?.ok_or_else(|| "链接地址不能为空".into())
+        })
+        .transpose()
+    };
+    let repo_url = validate(supplied.repo_url.as_deref())?;
+    let homepage_url = validate(supplied.homepage_url.as_deref())?;
+    let detected = if repo_url.is_none() || homepage_url.is_none() {
+        project_links::detect_project_links(root)
+    } else {
+        DetectedProjectLinks::default()
+    };
+    let repo_url = repo_url
+        .or(detected.repo_url)
+        .or_else(|| scan_root.and_then(|scope| project_links::worktree_repo(scope, root)));
+    let homepage_url = homepage_url.or(detected.homepage_url).filter(|url| {
+        let Ok(parsed) = url::Url::parse(url) else {
+            return false;
+        };
+        match parsed.host() {
+            Some(url::Host::Domain(name)) => {
+                let name = name.trim_end_matches('.');
+                name != "localhost" && !name.ends_with(".localhost")
+            }
+            Some(url::Host::Ipv4(address)) => !address.is_loopback() && !address.is_unspecified(),
+            Some(url::Host::Ipv6(address)) => {
+                !address.is_loopback()
+                    && !address.is_unspecified()
+                    && address
+                        .to_ipv4_mapped()
+                        .is_none_or(|ip| !ip.is_loopback() && !ip.is_unspecified())
+            }
+            None => false,
+        }
+    });
+    let effective_repo = old
+        .and_then(|p| p.candidate.repo_url.clone())
+        .or_else(|| repo_url.clone());
+    let homepage_url = project_links::deduplicate(effective_repo, homepage_url).homepage_url;
+    Ok(DetectedProjectLinks {
+        repo_url,
+        homepage_url,
+    }
+    .only_missing(old))
 }
 
 impl Core {
@@ -136,7 +206,11 @@ impl Core {
         };
         Ok((project, views))
     }
-    fn prepare_registration(&self, m: &Manifest) -> Result<Prepared, String> {
+    fn prepare_registration(
+        &self,
+        m: &Manifest,
+        scan_root: Option<&Path>,
+    ) -> Result<Prepared, String> {
         let input = project_pages::normalized_registration(m.project.clone())?;
         if Path::new(&input.path)
             .components()
@@ -149,10 +223,15 @@ impl Core {
             .as_ref()
             .map(|p| p.candidate.id.as_str())
             .unwrap_or("");
-        let (project_change, summary) = project_action(project.as_ref(), &input);
+        let root = Path::new(&input.path);
+        let links = m
+            .links
+            .as_ref()
+            .map(|supplied| resolve_links(root, project.as_ref(), supplied, scan_root))
+            .transpose()?;
+        let (project_change, summary) = project_action(project.as_ref(), &input, links.as_ref());
         let mut preview = json!({"mode":"dry-run","plan_summary":{"project":summary},
         "actions":{"project":project_change},"warnings":[]});
-        let root = Path::new(&input.path);
         let services = self.plan_services(root, id, &m.services, &views, &mut preview)?;
         let groups = self.plan_groups(&m.workspaces, &services, &mut preview)?;
         let pages = targets::plan_pages(root, project.as_ref(), &m.pages, &services, &mut preview)?;
@@ -166,6 +245,7 @@ impl Core {
         .into();
         Ok(Prepared {
             project,
+            links,
             services: services.planned,
             groups,
             pages,
@@ -179,7 +259,7 @@ impl Core {
             mut preview,
             digest,
             ..
-        } = self.prepare_registration(&manifest)?;
+        } = self.prepare_registration(&manifest, None)?;
         let mut plans = self.registrations.lock().map_err(|_| "预览锁异常")?;
         plans.retain(|_, v| v.created.elapsed().as_secs() < TTL);
         if plans.len() >= 32 {
@@ -217,7 +297,7 @@ impl Core {
             .filter(|p| p.created.elapsed().as_secs() < TTL)
             .ok_or("预览已失效或已使用，请重新预览")?;
         let plan = self
-            .prepare_registration(&pending.manifest)
+            .prepare_registration(&pending.manifest, None)
             .map_err(|e| format!("登记条件已改变，请重新预览：{e}"))?;
         if plan.digest != pending.digest {
             return Err("配置已变化，请重新预览".into());
@@ -287,7 +367,7 @@ impl Core {
             let project = if actions["project"]["action"] == "keep" {
                 plan.project.ok_or("项目不存在")?
             } else {
-                self.register_with_candidate(input, scanned)?
+                self.register_with_candidate(input, scanned, plan.links)?
             };
             result["project"] = project_summary(&project);
             done += 1;

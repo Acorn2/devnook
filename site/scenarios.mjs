@@ -5,7 +5,7 @@ export function renderScenarios(locale, marks, movie) {
     [
       'sync',
       t('AI 同步', 'AI sync'),
-      t('只接受需要的配置变更', 'Review changes from your AI assistant'),
+      t('体验可选的桌面审阅', 'Try optional desktop review'),
     ],
     [
       'restore',
@@ -64,7 +64,7 @@ export function renderScenarios(locale, marks, movie) {
           <div class="scene-bar">${marks}<strong>Meridian Shop</strong><button type="button" data-reset>↺ ${reset}</button></div>
           <section id="scene-sync" aria-labelledby="sync-heading">
             <h3 id="sync-heading">${t('AI 提交了两项建议', 'Two changes from your assistant')}</h3>
-            <p>${t('前端命令改了，API 还没登记。勾选想保存的变更。', 'The frontend command changed and the API is missing. Choose what to save.')}</p>
+            <p>${t('指定桌面审阅时，可以逐项选择。试着勾选要更新的前端命令或要登记的 API。', 'When you request desktop review, you can pick what to save. Try selecting the new frontend command or the missing API.')}</p>
             <div class="scene-list">
               ${row('Storefront', t('更新', 'Update'), 'pnpm start', 'pnpm dev:web')}
               ${row('Meridian API', t('新增', 'Add'), '', 'pnpm dev:api · 3001')}

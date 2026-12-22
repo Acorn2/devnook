@@ -30,6 +30,7 @@ type Row = {
   status: keyof typeof labels;
   path?: string;
   service?: string;
+  kind?: 'links';
   error?: string;
   preview?: Pick<Review, 'actions' | 'plan_summary' | 'warnings'>;
   completed?: Outcome['completed'];
@@ -45,6 +46,7 @@ type Batch = Entry & {
     summary: {
       updated_services: number;
       new_services: number;
+      link_projects?: number;
       review: number;
       discovered: number;
       blocked: number;
@@ -56,8 +58,11 @@ type Step = Progress & { ticket?: string; row: Row };
 type Props = { visible: boolean; reload: number; saved: () => void };
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const nameOf = (r: Row) =>
-  (r.service &&
-    [r.preview?.plan_summary.project.name || r.path?.split('/').pop(), r.service]
+  ((r.service || r.kind === 'links') &&
+    [
+      r.preview?.plan_summary.project.name || r.path?.split('/').pop(),
+      r.kind === 'links' ? t('外部链接') : r.service,
+    ]
       .filter(Boolean)
       .join(' · ')) ||
   r.preview?.plan_summary.project.name ||
@@ -90,7 +95,7 @@ function ProjectRow({
           type="checkbox"
           checked={checked}
           disabled={locked || row.status !== 'ready'}
-          aria-label={t('选择 {{0}}', [row.service ? name : row.path || name])}
+          aria-label={t('选择 {{0}}', [row.service || row.kind ? name : row.path || name])}
           onChange={toggle}
         />
         <button
@@ -401,6 +406,9 @@ export default function BatchInbox({ visible, reload, saved }: Props) {
                 <span>
                   {t('更新')} {summary.updated_services}
                 </span>
+                {!!summary.link_projects && (
+                  <span>{t('补齐 {{0}} 个项目的链接', [summary.link_projects])}</span>
+                )}
                 <span className={summary.review ? 'warn' : ''}>
                   {t('待确认')} {summary.review}
                 </span>

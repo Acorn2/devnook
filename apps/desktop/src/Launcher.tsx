@@ -1,6 +1,16 @@
 import { overviewProcesses } from './PortPresentation';
 import { useEffect, useRef, useState } from 'react';
-import { Globe, Radio, ArrowLeft, CornerDownLeft, FolderSearch, Pin, Search } from 'lucide-react';
+import {
+  ExternalLink,
+  GitBranch,
+  Globe,
+  Radio,
+  ArrowLeft,
+  CornerDownLeft,
+  FolderSearch,
+  Pin,
+  Search,
+} from 'lucide-react';
 import { t } from './i18n';
 import { Modal } from './components';
 import { ServiceBadge } from './ServicesPage';
@@ -15,10 +25,12 @@ import {
   type Shortcut,
   type Pin as PinItem,
 } from './WorkbenchModel';
-import type { ProjectPage, PortBinding, Project, ServiceView } from './types';
+import type { ProjectLinkKind, ProjectPage, PortBinding, Project, ServiceView } from './types';
 
 type Extra = { key: string; name: string; context: string } & (
-  { kind: 'page'; project: Project; page: ProjectPage } | { kind: 'listener'; pid: number }
+  | { kind: 'page'; project: Project; page: ProjectPage }
+  | { kind: 'link'; project: Project; linkKind: ProjectLinkKind }
+  | { kind: 'listener'; pid: number }
 );
 
 export default function Launcher({
@@ -29,6 +41,7 @@ export default function Launcher({
   ports,
   inspect,
   openPage,
+  openLink,
   scan,
   close,
   openProject,
@@ -41,6 +54,7 @@ export default function Launcher({
   ports: PortBinding[] | null;
   inspect: (pid: number) => void;
   openPage: (project: Project, page: ProjectPage) => void;
+  openLink: (project: Project, kind: ProjectLinkKind) => void;
   scan: () => void;
   close: () => void;
   openProject: (id: string) => void;
@@ -74,6 +88,41 @@ export default function Launcher({
             context: project.name + ' · ' + page.relative_path,
             project,
             page,
+          });
+        }
+      }
+      if (project.repo_url && search([project.name, project.repo_url, 'repo', 'git', '仓库'])) {
+        matches.push({
+          kind: 'link',
+          linkKind: 'REPO',
+          key: 'link:' + project.id + ':REPO',
+          name: project.name + ' · ' + t('仓库'),
+          context: project.repo_url,
+          project,
+        });
+      }
+      if (
+        project.homepage_url &&
+        search([project.name, project.homepage_url, 'homepage', 'site', 'product', '主页', '成品'])
+      ) {
+        matches.push({
+          kind: 'link',
+          linkKind: 'HOMEPAGE',
+          key: 'link:' + project.id + ':HOMEPAGE',
+          name: project.name + ' · ' + t('主页'),
+          context: project.homepage_url,
+          project,
+        });
+      }
+      for (const link of project.custom_links ?? []) {
+        if (search([project.name, link.name, link.url, '链接', 'link'])) {
+          matches.push({
+            kind: 'link',
+            linkKind: { CUSTOM: link.id },
+            key: 'link:' + project.id + ':' + link.id,
+            name: project.name + ' · ' + link.name,
+            context: link.url,
+            project,
           });
         }
       }
@@ -119,6 +168,7 @@ export default function Launcher({
     );
   function choose(item: Shortcut | Extra) {
     if (item.kind === 'page') return openPage(item.project, item.page);
+    if (item.kind === 'link') return openLink(item.project, item.linkKind);
     if (item.kind === 'listener') return inspect(item.pid);
     if (item.kind === 'project') {
       const items = related(item.project);
@@ -139,6 +189,12 @@ export default function Launcher({
   }
   function action(item: Shortcut | Extra) {
     if (item.kind === 'page') return t('打开页面');
+    if (item.kind === 'link')
+      return item.linkKind === 'REPO'
+        ? t('打开仓库')
+        : item.linkKind === 'HOMEPAGE'
+          ? t('打开主页')
+          : t('打开链接');
     if (item.kind === 'listener') return t('进程详情');
     if (item.kind === 'plan') return t('打开方案');
     if (item.kind === 'project') {
@@ -148,7 +204,7 @@ export default function Launcher({
     }
     return serviceIsActive(item.view.current_run?.state) ? t('查看服务') : t('预览启动');
   }
-  const placeholder = scope ? t('选择服务') : t('搜索项目、服务、端口、方案或页面');
+  const placeholder = scope ? t('选择服务') : t('搜索项目、服务、端口、方案、页面或链接');
   return (
     <Modal
       title={t('快速启动')}
@@ -256,9 +312,13 @@ export default function Launcher({
         {matches.map((item, i) => {
           const pin = pinned.get(item.key);
           const { Icon, color } =
-            item.kind === 'page' || item.kind === 'listener'
-              ? { Icon: item.kind === 'page' ? Globe : Radio, color: undefined }
-              : shortcutArt(item, pin);
+            item.kind === 'page'
+              ? { Icon: Globe, color: undefined }
+              : item.kind === 'link'
+                ? { Icon: item.linkKind === 'REPO' ? GitBranch : ExternalLink, color: undefined }
+                : item.kind === 'listener'
+                  ? { Icon: Radio, color: undefined }
+                  : shortcutArt(item, pin);
           const context =
             item.kind === 'project'
               ? item.project.canonical_path
@@ -302,9 +362,15 @@ export default function Launcher({
                     ? t('项目')
                     : item.kind === 'page'
                       ? t('快捷页面')
-                      : item.kind === 'listener'
-                        ? t('外部')
-                        : t('启动方案')}
+                      : item.kind === 'link'
+                        ? item.linkKind === 'REPO'
+                          ? t('仓库')
+                          : item.linkKind === 'HOMEPAGE'
+                            ? t('主页')
+                            : t('自定义链接')
+                        : item.kind === 'listener'
+                          ? t('外部')
+                          : t('启动方案')}
                 </span>
               )}
               {i === index && <CornerDownLeft size={15} />}

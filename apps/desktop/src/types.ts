@@ -26,6 +26,18 @@ export interface Candidate {
   imported: boolean;
   components: ComponentCandidate[];
   boundary: string;
+  repo_url?: string | null;
+  homepage_url?: string | null;
+}
+export type ProjectLinkKind = 'REPO' | 'HOMEPAGE' | { CUSTOM: string };
+export interface CustomLink {
+  id: string;
+  name: string;
+  url: string;
+}
+export interface DetectedProjectLinks {
+  repo_url?: string | null;
+  homepage_url?: string | null;
 }
 export interface Project extends Candidate {
   default_ide: string;
@@ -34,6 +46,8 @@ export interface Project extends Candidate {
   created_at: number;
   updated_at: number;
   pages?: ProjectPage[];
+  custom_links?: CustomLink[];
+  last_used_ms?: number;
 }
 
 export type ProjectPageKind = 'LOCAL_HTML' | 'SERVICE_PATH';

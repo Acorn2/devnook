@@ -146,6 +146,7 @@ pub fn run(spec: WorkerSpec) -> Result<(), String> {
     let mut terminal_failure = false;
     let mut exit = None;
     loop {
+        let was_ready = run.ready_at.is_some();
         if let Some(status) = child.try_wait().map_err(|_| "无法读取服务退出状态")? {
             if exit.is_none() {
                 run.exit_code = Some(
@@ -249,6 +250,10 @@ pub fn run(spec: WorkerSpec) -> Result<(), String> {
         let current_snapshot = serde_json::to_string(&run).unwrap_or_default();
         if current_snapshot != last_persisted {
             service_storage::save_run(&db, &run)?;
+            if !was_ready && run.ready_at.is_some() {
+                // Only first readiness counts. Health recovery is not a new launch.
+                let _ = storage::mark_used(&db, &run.project_id);
+            }
             last_persisted = current_snapshot;
         }
         std::thread::sleep(Duration::from_millis(100));

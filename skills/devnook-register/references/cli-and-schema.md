@@ -22,7 +22,7 @@
 
 ### 指定项目同步
 
-Skill 2.4.0 及配套的 CLI 和 Core 支持跨父目录同步已登记项目。以下是两个独立步骤，路径与标识都要来自当前任务。不要把路径拼入 Shell 命令。
+Skill 2.5.1 及配套的 CLI 和 Core 支持核实后直接保存指定项目的配置。路径与标识来自当前任务。按独立参数传递路径。
 
 ```sh
 node "<skill-dir>/scripts/apply-registration.mjs" --inspect-projects -
@@ -31,7 +31,7 @@ node "<skill-dir>/scripts/apply-registration.mjs" --inspect-projects -
 stdin 传入绝对路径数组，例如 `["/Projects/alpha","/Clients/beta"]`。脚本只按项目库中匹配的路径逐项调用 inspect。结果中的 `services` 包含已登记服务和版本，`drafts` 是启动建议。检查 `incomplete`、`warnings` 和每个项目的 `error`。错误或范围不完整时不要认定现有配置失效。
 
 ```sh
-node "<skill-dir>/scripts/apply-registration.mjs" --sync -
+node "<skill-dir>/scripts/apply-registration.mjs" --sync - --dry-run
 ```
 
 示例 stdin。将示例标识替换为同一项目刚盘点到的值。
@@ -42,6 +42,7 @@ node "<skill-dir>/scripts/apply-registration.mjs" --sync -
   "plans": [
     {
       "project": {"path": "/Projects/alpha"},
+      "links": {},
       "services": [
         {"id":"<Web ID>", "revision":"<Web revision>", "args":["run","dev:local"], "working_directory":"web"},
         {"id":"<API ID>", "revision":"<API revision>"}
@@ -58,9 +59,27 @@ node "<skill-dir>/scripts/apply-registration.mjs" --sync -
 }
 ```
 
-- 单批最多 512 个路径、合计 512 个服务与待确认项、240 KiB。路径不能重复。一个项目只提交一份，未提交的路径在 `excluded` 中列出。未经核实的服务不要标为保留。未提供的服务保持原样，不计入已核实的数量。
+- 单批最多 512 个路径、合计 512 个服务、链接和待核实条目、240 KiB。路径不能重复。一个项目只提交一份，未提交的路径在 `excluded` 中列出。未经核实的服务不要标为保留。未提供的服务保持原样，不计入已核实的数量。
 - 更新必须带 `id` 和 `revision`，仅允许 `executable`、`args`、`working_directory`、`expected_ports`、`readiness`。省略的启动字段保留，数组字段传完整新值。没有可靠证据时请保留已有设置，特别注意 PORT 就绪条件是否还指向旧端口。新增服务使用 `name`、`runtime_type`、`executable` 和必要的启动字段。需要变更名称、环境、依赖或方案时单独说明。
-- `mode: sync` 只产生桌面预览。按 `results` 的路径、服务名、状态和差异汇报，`review` 和 `blocked` 不可写。仅 `summary.ready > 0` 时生成桌面批次。初始全部不勾选。确认范围、回读、暂停及过期规则同桌面批量接入，处理单位是单个服务。不要混用目录模式、对话确认或单项写入命令。
+- `--sync - --dry-run` 返回 `mode: sync` 与 `desktop: false`。有可保存项时返回一次性 `batch_id`。授权范围与差异一致后执行 `--apply --batch-id "<batch_id>"`。保存结果的 `index` 对应预检中的序号。按服务核对回读，`keep`、`review` 和 `blocked` 没有写入项。
+- 用户主动选择桌面审阅时使用 `--sync -`。`desktop: true` 表示已核实的差异可以在桌面选择。此模式没有 CLI 写入编号。
+
+### 补齐代码仓库与成品主页
+
+Skill 2.5.1 通过 `inspect` 返回的 `link_suggestions` 识别支持链接补齐的 Core。支持时，在单项目或批量中的项目清单添加可选字段 `links`。
+
+```json
+{
+  "project": {"path": "/Projects/alpha"},
+  "links": {"homepage_url": "https://product.example.org"},
+  "services": []
+}
+```
+
+- `links: {}` 使用本地 Git 远端与清单识别地址。可选 `repo_url`、`homepage_url` 提供本项目有证据的 HTTP(S) 地址。省略 `links` 时不补齐既有档案。
+- Core 只填空白且未被手动清空的字段。主页不能使用环回地址，也不会和代码仓库重复。URL 不接受用户名、密码或常见凭据参数。
+- 未绑定任何服务的链接清单也能保存。多项目同步每个项目的链接为独立条目，排在同项目服务之后。`preview.actions.project.changes` 展示变化，保存报告的 `project` 回读最终地址。
+- 旧 Core 没有此字段时，省略 `links` 并说明链接能力尚不可用。无效地址或配置变化时核对证据后再生成预览。
 
 ### 目录批量登记
 
@@ -99,7 +118,7 @@ node "<skill-dir>/scripts/apply-registration.mjs" --batch - --desktop
 
 在同一数据目录的 DevNook 主窗口查看批次。用户可以筛选、展开差异和勾选项目。确认时锁定选择，已处理项目保留回执。暂停会等待当前项目完成。中断时回到「批量登记 → 查看进度」，核实已保存项，再继续处理原选择中尚未尝试的部分。初次预览及每项处理后有效期 300 秒。退出本地引擎或过期后，预览失效。丢弃不会撤销已保存项。失败和部分保存需单独重新盘点。
 
-#### 对话内确认
+#### 助手保存
 
 ```sh
 node "<skill-dir>/scripts/apply-registration.mjs" --batch - --dry-run
@@ -107,7 +126,7 @@ node "<skill-dir>/scripts/apply-registration.mjs" --batch - --dry-run
 
 - 单批 1–512 份清单，JSON 最多 240 KiB。超限先报告并协商缩小范围。没有可提交项时直接汇报。
 - 用 `results[].index` 对应从 0 开始的清单序号。`ready` 表示预览有新增，展示 `preview.actions`、`plan_summary` 和 `warnings`。`keep` 无需写入。`blocked` 表示这份清单有冲突、需要更新或校验失败。`excluded` 列出未进入 Core 清单的候选，重复和范围外的清单也会标为 blocked，按路径核对，不能简单相加。
-- 仅有新增项时会签发一次性 `batch_id`，初始有效期 300 秒。向用户展示范围和差异，等待用户明确确认后才执行下一条。该编号仅用于本次会话，不发给用户当作命令。
+- 有新增项时会签发一次性 `batch_id`，初始有效期 300 秒。核对预检差异与本次写入授权后执行下一条。该编号仅用于本次会话。
 
 ```sh
 node "<skill-dir>/scripts/apply-registration.mjs" --apply --batch-id "<batch_id>"
@@ -122,7 +141,7 @@ node "<skill-dir>/scripts/apply-registration.mjs" --apply --batch-id "<batch_id>
 ```sh
 node "<skill-dir>/scripts/apply-registration.mjs" --inspect .
 node "<skill-dir>/scripts/apply-registration.mjs" --plan plan.json --dry-run
-# 用户确认预览后
+# 对已授权的差异执行保存
 node "<skill-dir>/scripts/apply-registration.mjs" --apply --plan-id "<plan_id>"
 ```
 

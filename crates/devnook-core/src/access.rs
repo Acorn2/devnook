@@ -216,10 +216,14 @@ impl Core {
         }
         if matches!(
             method,
-            "project_inspect"
+            "mark_project_used"
+                | "edit_project_custom_links"
+                | "edit_project_links"
+                | "project_inspect"
                 | "registration_scan"
                 | "registration_batch_preview"
                 | "registration_sync_submit"
+                | "registration_sync_preview"
                 | "registration_batch_submit"
                 | "registration_batch_list"
                 | "registration_batch_review"

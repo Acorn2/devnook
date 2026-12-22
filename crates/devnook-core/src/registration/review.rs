@@ -26,7 +26,7 @@ impl Core {
         if pending.created.elapsed().as_secs() >= TTL {
             return Err(EXPIRED.into());
         }
-        let mut plan = self.prepare_registration(&pending.manifest)?;
+        let mut plan = self.prepare_registration(&pending.manifest, None)?;
         if plan.digest != pending.digest {
             return Err("配置已变化，请重新预览".into());
         }

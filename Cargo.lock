@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "devnook-cli"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "clap",
  "devnook-core",
@@ -666,7 +666,7 @@ dependencies = [
 
 [[package]]
 name = "devnook-core"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "chrono",
  "glob",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "devnook-desktop"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "devnook-cli",
  "devnook-core",

@@ -53,6 +53,9 @@ fn java_and_other_imports_inherit_global_choice_and_reimport_keeps_project_choic
         default_ide: "IDEA".into(),
         category: "personal".into(),
         is_favorite: true,
+        repo_url: None,
+        custom_links: None,
+        homepage_url: None,
     })
     .unwrap();
     core.save_settings(Settings::default()).unwrap();
@@ -142,6 +145,9 @@ fn custom_app_selection_persists_without_launching_and_uninstall_keeps_preferenc
         default_ide: inspected.id,
         category: String::new(),
         is_favorite: true,
+        repo_url: None,
+        custom_links: None,
+        homepage_url: None,
     })
     .unwrap();
 }

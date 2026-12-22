@@ -2,6 +2,9 @@
 use crate::{
     ipc::CoreClient,
     model::*,
+    project_links::{
+        detect_project_links, validate_external_url, DetectedProjectLinks, ProjectLinkKind,
+    },
     project_pages::{join_service_page_url, open_local_html_in_browser, validate_local_html_path},
     service_model::ServiceState,
 };
@@ -477,14 +480,14 @@ impl CoreClient {
             .iter()
             .find(|page| page.id == page_id)
             .ok_or("项目快捷页面不存在")?;
-        match page.kind {
+        let opened = match page.kind {
             ProjectPageKind::LocalHtml => {
                 let (_, file) = validate_local_html_path(
                     Path::new(&project.candidate.canonical_path),
                     &page.relative_path,
                 )?;
                 open_local_html_in_browser(&file)?;
-                Ok(file.to_string_lossy().into_owned())
+                file.to_string_lossy().into_owned()
             }
             ProjectPageKind::ServicePath => {
                 let target = BrowserTarget::Managed {
@@ -504,9 +507,65 @@ impl CoreClient {
                     &page.relative_path,
                 )?;
                 open_browser_url(&url)?;
-                Ok(url)
+                url
             }
+        };
+        self.record_opened_project(project_id);
+        Ok(opened)
+    }
+
+    fn record_opened_project(&self, id: &str) {
+        // The page has already opened. Older v10 daemons lack this optional RPC.
+        let _ = self.invoke::<()>("mark_project_used", serde_json::json!({"id":id}));
+    }
+
+    pub fn open_project_link(
+        &self,
+        project_id: &str,
+        kind: ProjectLinkKind,
+    ) -> Result<String, String> {
+        self.require_local_project_pages()?;
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|project| project.candidate.id == project_id)
+            .ok_or("项目记录不存在")?;
+        let raw = match kind {
+            ProjectLinkKind::Custom(id) => project
+                .custom_links
+                .iter()
+                .find(|link| link.id == id)
+                .map(|link| link.url.as_str())
+                .ok_or("自定义链接不存在，请刷新项目列表")?,
+            ProjectLinkKind::Repo => project
+                .candidate
+                .repo_url
+                .as_deref()
+                .ok_or("该项目尚未配置仓库地址")?,
+            ProjectLinkKind::Homepage => project
+                .candidate
+                .homepage_url
+                .as_deref()
+                .ok_or("该项目尚未配置成品或主页地址")?,
+        };
+        let url = validate_external_url(raw)?.ok_or("链接地址不能为空")?;
+        open_browser_url(&url)?;
+        self.record_opened_project(project_id);
+        Ok(url)
+    }
+
+    pub fn detect_project_links(&self, project_id: &str) -> Result<DetectedProjectLinks, String> {
+        self.require_local_project_pages()?;
+        let project = self
+            .projects()?
+            .into_iter()
+            .find(|project| project.candidate.id == project_id)
+            .ok_or("项目记录不存在")?;
+        let root = Path::new(&project.candidate.canonical_path);
+        if root.canonicalize().ok().as_deref() != Some(root) || !root.is_dir() {
+            return Err("项目目录不存在或不可访问".into());
         }
+        Ok(detect_project_links(root))
     }
 }
 

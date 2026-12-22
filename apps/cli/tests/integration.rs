@@ -521,3 +521,76 @@ fn cli_project_registration_pages_and_open_revalidation() {
         );
     }
 }
+
+#[test]
+fn local_project_links_use_saved_values_and_stay_private_over_uds() {
+    use devnook_core::{model::ProjectEdit, project_links::ProjectLinkKind};
+    let h = Harness::new();
+    std::fs::write(
+        h.temp.path().join("package.json"),
+        r#"{"homepage":"https://app.test"}"#,
+    )
+    .unwrap();
+    let detected = h.client.detect_project_links(&h.project).unwrap();
+    assert_eq!(detected.homepage_url.as_deref(), Some("https://app.test"));
+    assert!(h
+        .client
+        .open_project_link(&h.project, ProjectLinkKind::Homepage)
+        .is_err());
+    let edit = ProjectEdit {
+        id: h.project.clone(),
+        name: "Fixture".into(),
+        category: String::new(),
+        is_favorite: false,
+        default_ide: "VSCODE".into(),
+        repo_url: Some("https://git.test/org/demo".into()),
+        custom_links: Some(vec![devnook_core::project_links::CustomLink {
+            id: String::new(),
+            name: "Deploy".into(),
+            url: "https://console.test".into(),
+        }]),
+        homepage_url: detected.homepage_url,
+    };
+    h.client.edit_project(edit.clone()).unwrap();
+    let local = h.client.projects().unwrap().remove(0);
+    assert_eq!(local.candidate.repo_url, edit.repo_url);
+    assert_eq!(local.candidate.homepage_url, edit.homepage_url);
+    assert_eq!(local.custom_links.len(), 1);
+    assert!(h
+        .client
+        .open_project_link(&h.project, ProjectLinkKind::Custom("missing".into()))
+        .is_err());
+    assert!(h.client.projects().unwrap()[0].last_used_ms.is_none());
+    h.client
+        .invoke::<()>("mark_project_used", json!({"id":h.project}))
+        .unwrap();
+    let used = h.client.projects().unwrap()[0].last_used_ms.unwrap();
+    let mut preference = edit.clone();
+    preference.custom_links = None;
+    h.client.edit_project(preference).unwrap();
+    assert_eq!(h.client.projects().unwrap()[0].last_used_ms, Some(used));
+    let agent = h.agent("");
+    assert!(agent
+        .invoke::<()>("mark_project_used", json!({"id":h.project}))
+        .is_err());
+    assert!(agent
+        .open_project_link(
+            &h.project,
+            ProjectLinkKind::Custom(local.custom_links[0].id.clone())
+        )
+        .is_err());
+    assert!(agent.detect_project_links(&h.project).is_err());
+    assert!(agent
+        .open_project_link(&h.project, ProjectLinkKind::Repo)
+        .is_err());
+    assert!(agent.edit_project(edit).is_err());
+    let private = agent.projects().unwrap().remove(0);
+    assert_eq!(private.last_used_ms, None);
+    assert!(private.custom_links.is_empty());
+    assert_eq!(private.candidate.repo_url, None);
+    assert_eq!(private.candidate.homepage_url, None);
+    let mut legacy = serde_json::to_value(local).unwrap();
+    legacy["repo_url"] = json!("https://git.test/?access_token=fixture");
+    let filtered: devnook_core::model::Project = serde_json::from_value(legacy).unwrap();
+    assert_eq!(filtered.candidate.repo_url, None);
+}

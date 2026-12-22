@@ -164,6 +164,7 @@ impl CoreClient {
                 | "registration_scan"
                 | "registration_batch_preview"
                 | "registration_sync_submit"
+                | "registration_sync_preview"
                 | "registration_batch_submit"
         ) {
             stream
@@ -209,7 +210,15 @@ impl CoreClient {
         self.invoke("save_settings", json!({"settings":settings}))
     }
     pub fn edit_project(&self, edit: ProjectEdit) -> Result<Vec<Project>, String> {
-        self.invoke("edit_project", json!({"edit":edit}))
+        if edit.custom_links.is_some() {
+            self.require_local_project_pages()?;
+            self.invoke_supported("edit_project_custom_links", json!({"edit":edit}))
+        } else if edit.repo_url.is_some() || edit.homepage_url.is_some() {
+            self.require_local_project_pages()?;
+            self.invoke_supported("edit_project_links", json!({"edit":edit}))
+        } else {
+            self.invoke("edit_project", json!({"edit":edit}))
+        }
     }
     pub(crate) fn require_local_project_pages(&self) -> Result<(), String> {
         if ["GUI", "CLI"].contains(&self.context.origin.as_str()) {
@@ -448,6 +457,7 @@ fn is_concurrent_read_only(origin: &str, method: &str) -> bool {
                 | "registration_scan"
                 | "registration_batch_preview"
                 | "registration_sync_submit"
+                | "registration_sync_preview"
                 | "registration_batch_submit"
                 | "registration_batch_list"
                 | "project_inspect"
@@ -504,7 +514,30 @@ fn dispatch(core: &Arc<Core>, request: Request, shutdown: &AtomicBool) -> Result
             return Err(error);
         }
     };
-    let result = dispatch_authorized(core, &request, shutdown);
+    let mut result = dispatch_authorized(core, &request, shutdown);
+    if request.context.origin == "MCP" {
+        if let Ok(response) = &mut result {
+            let rows = match request.method.as_str() {
+                "list_projects" | "import_projects" => response.as_array_mut(),
+                "scan_status" | "prepare_import_projects" => {
+                    response.get_mut("candidates").and_then(Value::as_array_mut)
+                }
+                _ => None,
+            };
+            for row in rows.into_iter().flatten().filter_map(Value::as_object_mut) {
+                for field in [
+                    "repo_url",
+                    "homepage_url",
+                    "repo_manual",
+                    "homepage_manual",
+                    "custom_links",
+                    "last_used_ms",
+                ] {
+                    row.remove(field);
+                }
+            }
+        }
+    }
     if let Ok(value) = &result {
         core.bind_agent_confirmation(
             &request.context,
@@ -530,6 +563,7 @@ fn dispatch(core: &Arc<Core>, request: Request, shutdown: &AtomicBool) -> Result
                 "registration_scan",
                 "registration_batch_preview",
                 "registration_sync_submit",
+                "registration_sync_preview",
                 "registration_batch_submit",
                 "registration_batch_list",
                 "registration_batch_review",
@@ -590,6 +624,9 @@ fn dispatch_authorized(
         "registration_sync_submit" if request.context.origin == "CLI" => {
             core.registration_sync_submit(param(request, "plan")?)
         }
+        "registration_sync_preview" if request.context.origin == "CLI" => {
+            core.registration_sync_preview(param(request, "plan")?)
+        }
         "registration_batch_submit" if request.context.origin == "CLI" => {
             core.registration_batch_submit(param(request, "plan")?)
         }
@@ -637,7 +674,10 @@ fn dispatch_authorized(
             &param::<String>(request, "target")?,
         )),
         "save_settings" => value(core.save_settings(param(&request, "settings")?)),
-        "edit_project" => value(core.edit_project(param(&request, "edit")?)),
+        "mark_project_used" => value(core.mark_project_used(&param::<String>(request, "id")?)),
+        "edit_project" | "edit_project_links" | "edit_project_custom_links" => {
+            value(core.edit_project(param(&request, "edit")?))
+        }
         "register_project" => value(core.register_project(param(request, "input")?)),
         "save_project_page" => value(core.save_project_page(param(request, "input")?)),
         "remove_project_page" => value(core.remove_project_page(
@@ -901,6 +941,29 @@ mod tests {
     use crate::access::{GrantInput, RequestContext};
 
     #[test]
+    fn legacy_core_cannot_silently_ignore_link_edits() {
+        let temp = tempfile::tempdir().unwrap();
+        let client = CoreClient::new_deferred(temp.path(), PathBuf::new()).unwrap();
+        let socket = temp.path().join("core.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request: Request = serde_json::from_reader(&mut stream).unwrap();
+            stream
+                .write_all(r#"{"error":"未知 Core 操作"}"#.as_bytes())
+                .unwrap();
+            request.method
+        });
+        let edit:ProjectEdit=serde_json::from_value(json!({"id":"id","name":"Demo","default_ide":"VSCODE","is_favorite":false,"category":"","repo_url":""})).unwrap();
+        assert!(client
+            .edit_project(edit)
+            .unwrap_err()
+            .contains("旧版后台 Core"));
+        assert_eq!(server.join().unwrap(), "edit_project_links");
+    }
+
+    #[test]
     fn session_restore_preview_is_gui_only() {
         let temp = tempfile::tempdir().unwrap();
         let core = Arc::new(Core::new(&temp.path().join("session.db")).unwrap());
@@ -952,6 +1015,9 @@ mod tests {
         let registration = json!({"input":{"path":temp.path(),"name":"Reports"}});
         let project = request("register_project", registration.clone(), local.clone()).unwrap();
         let project_id = project["id"].as_str().unwrap();
+        let edit = json!({"edit":{"id":project_id,"name":"Reports","default_ide":"VSCODE","category":"","is_favorite":false,"repo_url":"https://git.test/demo","homepage_url":"https://demo.test"}});
+        let edited = request("edit_project_links", edit.clone(), local.clone()).unwrap();
+        assert_eq!(edited[0]["homepage_url"], "https://demo.test");
         let page_input = json!({
             "input":{"project_id":project_id,"name":"Report","kind":"LOCAL_HTML","relative_path":"index.html"}
         });
@@ -989,6 +1055,7 @@ mod tests {
                 ("registration_batch_preview", json!({})),
                 ("registration_batch_next", json!({})),
                 ("registration_sync_submit", json!({})),
+                ("registration_sync_preview", json!({})),
                 ("registration_batch_submit", json!({})),
                 ("registration_batch_list", json!({})),
                 ("registration_batch_review", json!({})),
@@ -998,6 +1065,7 @@ mod tests {
                 ("registration_review", json!({})),
                 ("registration_confirm", json!({})),
                 ("registration_dismiss", json!({})),
+                ("edit_project_links", edit.clone()),
                 ("register_project", registration.clone()),
                 ("save_project_page", page_input.clone()),
                 ("remove_project_page", page_key.clone()),
@@ -1010,6 +1078,16 @@ mod tests {
             }
             let listed = request("list_projects", json!({}), context).unwrap();
             assert_eq!(listed[0]["pages"], saved["pages"]);
+            for key in [
+                "repo_url",
+                "homepage_url",
+                "repo_manual",
+                "homepage_manual",
+                "custom_links",
+                "last_used_ms",
+            ] {
+                assert!(listed[0].get(key).is_none());
+            }
         }
 
         assert_eq!(

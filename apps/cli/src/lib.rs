@@ -70,9 +70,12 @@ enum RegistrationCommand {
     Preview {
         #[arg(long)]
         batch: bool,
-        /// Preview service changes in explicitly listed projects, desktop confirmation only.
+        /// Preview service changes in explicitly listed projects.
         #[arg(long, conflicts_with_all=["batch","desktop"])]
         sync: bool,
+        /// Return a one-time batch ID for CLI apply instead of sending sync to the desktop.
+        #[arg(long, requires = "sync")]
+        cli_apply: bool,
         /// Send the preview to DevNook for interactive selection. No CLI write handle.
         #[arg(long, requires = "batch")]
         desktop: bool,
@@ -339,6 +342,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 batch,
                 sync,
                 desktop,
+                cli_apply,
             } => {
                 let reader: Box<dyn Read> = if file == Path::new("-") {
                     Box::new(io::stdin())
@@ -355,7 +359,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
                 let plan: Value =
                     serde_json::from_slice(&bytes).map_err(|_| "登记清单 JSON 格式无效")?;
-                let method = if sync {
+                let method = if cli_apply {
+                    "registration_sync_preview"
+                } else if sync {
                     "registration_sync_submit"
                 } else if desktop {
                     "registration_batch_submit"

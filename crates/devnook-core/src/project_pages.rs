@@ -196,13 +196,14 @@ pub(crate) fn normalized_registration(
 
 impl Core {
     pub fn register_project(&self, input: ProjectRegisterInput) -> Result<Project, String> {
-        self.register_with_candidate(input, None)
+        self.register_with_candidate(input, None, None)
     }
 
     pub(crate) fn register_with_candidate(
         &self,
         input: ProjectRegisterInput,
         scanned: Option<Candidate>,
+        links: Option<crate::project_links::DetectedProjectLinks>,
     ) -> Result<Project, String> {
         let ProjectRegisterInput {
             path,
@@ -213,27 +214,32 @@ impl Core {
         } = normalized_registration(input)?;
         let canonical_path = path.as_str();
         let directory = Path::new(canonical_path);
-        let candidate = scanned.unwrap_or_else(|| Candidate {
-            id: String::new(),
-            name: directory
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or(canonical_path)
-                .into(),
-            root_path: canonical_path.into(),
-            canonical_path: canonical_path.into(),
-            project_type: "UNKNOWN".into(),
-            frameworks: vec![],
-            build_tools: vec![],
-            evidence: vec![],
-            is_git: false,
-            is_monorepo: false,
-            parent_path: None,
-            runnable: false,
-            needs_review: false,
-            imported: true,
-            components: vec![],
-            boundary: String::new(),
+        let candidate = scanned.unwrap_or_else(|| {
+            let detected_links = crate::project_links::detect_project_links(directory);
+            Candidate {
+                id: String::new(),
+                name: directory
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or(canonical_path)
+                    .into(),
+                root_path: canonical_path.into(),
+                canonical_path: canonical_path.into(),
+                project_type: "UNKNOWN".into(),
+                frameworks: vec![],
+                build_tools: vec![],
+                evidence: vec![],
+                is_git: crate::scanner::git_boundary(directory),
+                is_monorepo: false,
+                parent_path: None,
+                runnable: false,
+                needs_review: false,
+                imported: true,
+                components: vec![],
+                boundary: String::new(),
+                repo_url: detected_links.repo_url,
+                homepage_url: detected_links.homepage_url,
+            }
         });
         if candidate.canonical_path != path {
             return Err("扫描候选与登记目录不匹配".into());
@@ -249,6 +255,7 @@ impl Core {
             category,
             project_type,
             frameworks,
+            links,
             &storage::settings(&tx)?,
         )?;
         storage::audit(&tx, "register_project", &project.candidate.id, "OK")?;

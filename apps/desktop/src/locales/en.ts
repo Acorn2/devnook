@@ -95,6 +95,7 @@ export const english: Record<string, string> = {
     'Selected projects outside this search will also be saved ({{0}}).',
   '清单未通过助手校验，请在对话中核对。':
     'Plan rejected by the assistant. Check the details in chat.',
+  '指令已复制，请发给 AI 助手。': 'Prompt copied. Send it to your AI assistant.',
   批量登记: 'Batch review',
   '已处理 {{0}} / {{1}} 个项目': 'Processed {{0}} of {{1}} projects',
   '{{0}} 个项目可登记': '{{0}} projects ready',
@@ -134,14 +135,12 @@ export const english: Record<string, string> = {
   多项目同步: 'Sync projects',
   '用 devnook-register 仅同步这些已登记项目 {{0}}。用 --inspect-projects - 逐个盘点，不扫描父目录。核实启动命令、工作目录和端口，补充遗漏服务，已有服务按 ID 和版本仅修正错误字段。':
     'Use devnook-register to sync only these registered projects {{0}}. Inspect each with --inspect-projects - and skip parent folders. Verify commands, working directories and ports. Add missing services and patch only incorrect fields using the existing service ID and revision.',
-  '保留个人偏好，列出待确认项。用 --sync - 提交统一预览后停下，由我在 DevNook 逐项勾选。不要执行项目命令或启停服务。':
-    'Preserve preferences and list uncertainties. Submit one preview with --sync - and stop. I will select individual services in DevNook. Do not run commands or start or stop services.',
-  '同步指令已复制，请发给助手，再回到这里勾选服务。':
-    'Prompt copied. Send it to your assistant and return here to select services.',
+  '保留个人偏好。用 --sync - --dry-run 核对差异，再用 --apply --batch-id 保存本次核实的变更。请直接保存并回读，报告跳过与失败项。不要执行项目命令或启停服务。':
+    'Preserve preferences. Check changes with --sync - --dry-run and save verified changes with --apply --batch-id. Save directly, verify the result, and report skipped and failed items. Do not run project commands or start or stop services.',
   '只将勾选的路径写入指令。发送后，助手会读取这些项目的文件。':
     'Only selected paths are copied. Your assistant will read files in these projects after you send the prompt.',
-  '勾选要同步的项目，复制指令给助手，再回到这里核对服务差异。':
-    'Select projects, send the prompt to your assistant and return here to review service changes.',
+  '选择要同步的项目。助手会核实并保存配置。':
+    'Choose projects to sync. The assistant will verify and save the configuration.',
   '已选 {{0}} 个项目': 'Projects selected · {{0}}',
   '正在读取项目…': 'Loading projects…',
   待确认: 'Needs review',
@@ -168,15 +167,13 @@ export const english: Record<string, string> = {
   批量接入: 'Add folder',
   '用 devnook-register 批量接入 {{0}} 下的项目。只读扫描，分组核实服务的启动命令、工作目录和端口。只新增项目和缺失的服务，保留已有配置。':
     'Use devnook-register to add projects under {{0}} in bulk. Scan read-only and check service commands, working directories and ports in small groups. Only add new projects and missing services. Preserve existing configurations.',
-  '汇总新增、保留、跳过和待确认项。用 --batch - --desktop 发送批量预览后停下，由我在 DevNook 桌面勾选并确认保存。不要执行项目命令或启停服务。':
-    'Summarize additions, unchanged items, exclusions and open questions. Send the preview with --batch - --desktop and stop. I will select projects in DevNook and confirm there. Do not run project commands or start or stop services.',
-  '指令已复制，请发给助手，再回到这里勾选项目。':
-    'Prompt copied. Send it to your assistant, then return here to select projects.',
+  '用 --batch - --dry-run 核对批次，再用 --apply --batch-id 保存本次核实的新增项并回读。报告保留、跳过与失败项。不要执行项目命令或启停服务。':
+    'Check the batch with --batch - --dry-run, then save verified additions with --apply --batch-id and verify the result. Report unchanged, skipped and failed items. Do not run project commands or start or stop services.',
   更换目录: 'Change directory',
   '仅生成指令。发送后，AI 助手将读取所选目录中的项目文件。':
     'This only prepares a prompt. Once you send it, your AI assistant will read project files in the selected folder.',
-  '选择包含多个项目的目录，复制指令给助手，再回到这里勾选项目。':
-    'Choose a folder, send the copied prompt to your assistant, then return here to select projects.',
+  '选择包含多个项目的目录。助手会核实并登记可保存的项目和服务。':
+    'Choose a folder of projects. The assistant will verify and register eligible projects and services.',
   首次接入: 'Add project',
   '用 devnook-register 接入当前项目，核实启动命令、工作目录和端口，整理本地服务、启动方案与页面。':
     'Use devnook-register to add this project. Check launch commands, working directories, and ports. Identify services, launch plans, and pages.',
@@ -184,13 +181,13 @@ export const english: Record<string, string> = {
   '用 devnook-register 对照当前项目和已有配置，只补充漏掉的本地服务，保留所有已有条目。':
     'Use devnook-register to compare this project with saved configurations. Only add missing local services. Keep all existing entries.',
   修复启动: 'Fix startup',
-  '用 devnook-register 排查当前项目无法启动的服务。先确认目标，按已有 ID 只修正错误字段，不新建服务。':
-    'Use devnook-register to investigate a service that fails to start. Confirm the target and patch only incorrect fields using its existing ID. Do not create a service.',
+  '用 devnook-register 排查当前项目无法启动的服务。核实目标，按已有 ID 只修正错误字段，不新建服务。':
+    'Use devnook-register to investigate a service that fails to start. Identify the target and patch only incorrect fields using its existing ID. Do not create a service.',
   同步配置: 'Sync configurations',
-  '用 devnook-register 对比当前项目和已保存的配置，列出新增和需要更新的入口。失效项只提示，不删除。':
-    'Use devnook-register to compare this project with saved settings. List additions and changes. Flag stale entries without removing them.',
-  '先只读检查，说明依据和不确定项。生成登记预览后停下，由我在 DevNook 桌面确认保存。不要执行项目命令或启停服务。':
-    'Inspect read-only and explain the evidence and uncertainties. Stop after previewing changes. I will confirm them in DevNook. Do not run project commands or start or stop services.',
+  '用 devnook-register 核对当前项目与已保存的配置，补全遗漏并修正有依据的错误。失效项只提示，不删除。':
+    'Use devnook-register to check this project against its saved configuration. Add missing services and correct fields with clear evidence. Report stale entries without deleting them.',
+  '先只读核实并预检差异，再用 --apply --plan-id 直接保存有依据的变更并回读。报告跳过与失败项。不要执行项目命令或启停服务。':
+    'Verify the project read-only and check the preview, then save verified changes directly with --apply --plan-id and verify the result. Report skipped and failed items. Do not run project commands or start or stop services.',
   '本次调用 Skill 脚本请使用 {{0}}。': 'Pass {{0}} when calling the Skill script.',
   回读核验: 'Verification',
   保留: 'Keep',
@@ -265,8 +262,8 @@ export const english: Record<string, string> = {
   丢弃预览: 'Discard preview',
   确认保存: 'Confirm and save',
   查看变更: 'Review changes',
-  '把指令发给 AI 助手，再回到这里核对并保存。':
-    'Send a prompt to your AI assistant, then return here to review and save.',
+  '把指令发给 AI 助手，它会核实并保存配置。':
+    'Send the prompt to your AI assistant to verify and save the configuration.',
   '配置已变化，请重新预览': 'Configurations changed. Generate a new preview.',
   '安装状态已变化或受外部管理，请重新检测':
     'Installation changed or is managed externally. Check again.',
@@ -747,7 +744,8 @@ export const english: Record<string, string> = {
   '等待 {{0}}': 'Waiting for {{0}}',
   下一条运行动态: 'Next activity',
   '运行实例已变化，请重新选择。': 'The instance has changed. Select the service again.',
-  '搜索项目、服务、端口、方案或页面': 'Search projects, services, ports, plans or pages',
+  '搜索项目、服务、端口、方案、页面或链接':
+    'Search projects, services, ports, plans, pages or links',
   打开页面: 'Open page',
   快捷页面: 'Page shortcut',
   查看日志: 'View logs',
@@ -1847,8 +1845,8 @@ export const english: Record<string, string> = {
   '最近运行日志片段：': 'Recent run log excerpt:',
   '请先只读检查项目文件（如 package.json、pyproject.toml、Makefile、README 等）和上述日志，判断启动命令或工作目录问题；不要读取 .env，不要直接执行项目脚本或自动启动服务。':
     'Inspect project files (such as package.json, pyproject.toml, Makefile, README) and the log above read-only to identify command or working directory issues; do not read .env, run project scripts, or start services automatically.',
-  '确认正确配置后，请复用上面的 service_id（{{0}}）通过 devnook-register（先 --inspect 核对，再 --dry-run 预览，由我在 DevNook 桌面确认保存，不要执行 --apply --plan-id）更新该已有服务配置，不要重复创建新服务。':
-    'After confirming the right configuration, reuse the service_id above ({{0}}) to update this existing service via devnook-register (check with --inspect, preview with --dry-run, then leave confirmation to me in DevNook without running --apply --plan-id); do not create a duplicate service.',
+  '用 --inspect 核对 service_id（{{0}}），用 --dry-run 预检差异，再用 --apply --plan-id 直接保存并回读。只更新这个服务中有证据的启动字段。':
+    'Check service_id ({{0}}) with --inspect, review the diff with --dry-run, then save directly with --apply --plan-id and verify the result. Update only launch fields supported by evidence for this service.',
   '若尚未安装 devnook-register，可直接给出修改后的启动命令与工作目录建议，或在核对后用 devnook service save 更新。':
     'If devnook-register is not installed yet, suggest the updated launch command and working directory, or update it with devnook service save after review.',
   '已复制排查指令，可粘贴给项目中的 AI 助手':
@@ -1866,8 +1864,8 @@ export const english: Record<string, string> = {
     'The local engine checks ports and manages services on this Mac. Services can keep running after you close the window.',
   '若旧实例由 Codex 或 IDE 维护，切换后请告知原会话不要重复启动该服务。':
     'If Codex or an IDE maintains the old instance, tell that session not to restart it after switching.',
-  '若尚未安装 devnook-register，可直接给出修改后的启动命令与工作目录建议，方便我在 DevNook 中手动修改。':
-    'If devnook-register is not installed yet, suggest the updated launch command and working directory so I can edit it manually in DevNook.',
+  '如果无法使用 devnook-register，请报告阻塞原因和已核实的结果。':
+    'If devnook-register is unavailable, report what blocked saving and what you verified.',
   '用 devnook-register 补全这个 DevNook 项目的本地服务配置：':
     'Use devnook-register to complete the local service configurations for this DevNook project:',
   'DevNook 中已登记的服务（请保留，不要重复创建）：':
@@ -1877,13 +1875,71 @@ export const english: Record<string, string> = {
     'First inspect all local frontend/backend services and standalone HTML pages read-only (checking package.json, pyproject.toml, .venv, Makefile, README, AGENTS.md, frontend proxy config, etc.); do not read .env, run project code, or start services automatically.',
   '重点补全自动扫描遗漏的服务（例如子目录中的 Python/Go/Java 后端模块或自定义启动脚本），已有服务若配置正确请保持不变，避免创建重复条目；如果前后端需要联动启动，也可顺带建议一个启动方案。':
     'Focus on adding services missed by auto-scan (such as Python/Go/Java backend modules in subdirectories or custom launch scripts). Keep existing services unchanged if they are already correct, avoid duplicates, and optionally suggest a startup plan if frontend and backend run together.',
-  '请用 devnook-register 的 --inspect 核对现有配置和启动建议，用 --dry-run 展示差异与依据，由我在 DevNook 桌面确认保存，不要执行 --apply --plan-id。':
-    'Use devnook-register with --inspect to check saved configurations and launch suggestions. Show changes and evidence with --dry-run, then let me confirm in DevNook. Do not run --apply --plan-id.',
-  '若尚未安装 devnook-register，可直接列出每个遗漏服务的名称、工作目录、启动命令和预期端口，方便我在 DevNook 中手动添加。':
-    'If devnook-register is not installed yet, list each missing service with its name, working directory, launch command, and expected ports so I can add it manually in DevNook.',
+  '用 --inspect 核对现有配置和启动建议，用 --dry-run 检查差异，再用 --apply --plan-id 直接保存已核实的补漏项并回读。':
+    'Check saved configurations and launch suggestions with --inspect, review the diff with --dry-run, then save verified additions directly with --apply --plan-id and verify the result.',
   '已复制补全指令，可粘贴给项目中的 AI 助手':
     'Discovery prompt copied. Paste it into your project AI assistant.',
   '自动扫描有遗漏？让项目中的 AI 助手按目录与文档补全前后端服务配置。':
     'Auto-scan missed a service? Let your project AI assistant inspect the repo and fill in missing frontend/backend services.',
   '复制给 AI 补全服务': 'Copy for AI to find services',
+  仓库: 'Repository',
+  主页: 'Homepage',
+  打开仓库: 'Open repository',
+  打开主页: 'Open homepage',
+  已打开仓库地址: 'Repository opened',
+  已打开成品主页: 'Homepage opened',
+  '打开代码仓库：{{0}}': 'Open repository: {{0}}',
+  '打开 {{0}} 的代码仓库': 'Open repository for {{0}}',
+  '打开成品主页：{{0}}': 'Open homepage: {{0}}',
+  '打开 {{0}} 的成品主页': 'Open homepage for {{0}}',
+  外部链接: 'External links',
+  从本地检测: 'Detect from local',
+  '正在检测…': 'Detecting…',
+  代码仓库地址: 'Repository URL',
+  '补齐空白的代码仓库和成品主页。核实本地证据，有把握才保存，保留用户已有设置。':
+    'Fill missing repository and product URLs when local evidence supports them. Preserve existing preferences.',
+  '补齐 {{0}} 个项目的链接': 'Fill links for {{0}} projects',
+  '成品 / 主页地址': 'Product / Homepage URL',
+  打开代码仓库: 'Open repository',
+  打开成品主页: 'Open homepage',
+  链接已复制: 'Link copied',
+  请先保存更改后再打开: 'Save changes before opening',
+  未在本地配置中检测到仓库或主页地址: 'No repository or homepage URL detected locally',
+  '已填入空白项，保存后生效': 'Empty fields filled. Save to apply.',
+  '检测到其他地址，可选择替换': 'Other URLs found. Choose which ones to replace.',
+  当前地址与检测结果一致: 'Detected URLs match the current values.',
+  替换仓库地址: 'Replace repository URL',
+  替换主页地址: 'Replace homepage URL',
+  复制仓库地址: 'Copy repository URL',
+  复制主页地址: 'Copy homepage URL',
+  '请移除链接中的令牌、密码或签名参数': 'Remove tokens, passwords or signatures from the URL.',
+  '链接地址格式无效或过长（最多 2048 字节）': 'Invalid or too long URL (max 2048 bytes).',
+  '请输入有效的 http:// 或 https:// 链接地址': 'Enter a valid http:// or https:// URL.',
+  '链接地址仅支持 http:// 或 https:// 协议': 'Only http:// and https:// URLs are supported.',
+  链接地址不能包含用户名或密码凭据: 'URLs cannot contain username or password credentials.',
+  该项目尚未配置仓库地址: 'No repository URL is configured for this project.',
+  该项目尚未配置成品或主页地址: 'No product or homepage URL is configured for this project.',
+  链接地址不能为空: 'URL cannot be empty.',
+  最近使用: 'Recently used',
+  项目排序: 'Sort projects',
+  刚刚: 'Just now',
+  自定义链接: 'Custom links',
+  添加链接: 'Add link',
+  移除链接: 'Remove link',
+  管理链接: 'Manage links',
+  更多链接: 'More links',
+  打开链接: 'Open link',
+  已打开自定义链接: 'Custom link opened',
+  '{{0}} 的更多链接': 'More links for {{0}}',
+  '链接名称 {{0}}': 'Link name {{0}}',
+  '链接地址 {{0}}': 'Link URL {{0}}',
+  '打开链接 {{0}}': 'Open link {{0}}',
+  '移除链接 {{0}}': 'Remove link {{0}}',
+  '名称，如部署': 'Name, e.g. Deploy',
+  '添加部署、设计稿或商店后台，可用 ⌘K 搜索。':
+    'Add deployment, design or store links. Search with ⌘K.',
+  '链接名称应为 1–60 个字符': 'Link names must be 1–60 characters long.',
+  同一项目的自定义链接名称不能重复: 'Each custom link needs a unique name within the project.',
+  '链接记录已变更，请重新打开项目编辑窗口': 'Links changed. Reopen the project editor.',
+  '自定义链接不存在，请刷新项目列表': 'Custom link not found. Refresh the project list.',
 };

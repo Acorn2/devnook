@@ -153,14 +153,29 @@ impl Core {
                     digest,
                     groups,
                     ..
-                } = self.prepare_registration(&manifest)?;
+                } = self.prepare_registration(&manifest, Some(&root))?;
                 let actions = &preview["actions"];
-                let mut create = false;
-                for a in std::iter::once(&actions["project"]).chain(
-                    ["services", "pages", "workspaces"]
-                        .iter()
-                        .flat_map(|key| actions[*key].as_array().unwrap()),
-                ) {
+                let project = &actions["project"];
+                let mut create = match project["action"].as_str() {
+                    Some("create") => true,
+                    Some("keep") => false,
+                    // Link updates can only fill unconfigured fields. Other project
+                    // metadata and existing service settings remain outside this flow.
+                    Some("update")
+                        if project["changes"].as_object().is_some_and(|changes| {
+                            changes
+                                .keys()
+                                .all(|key| matches!(key.as_str(), "repo_url" | "homepage_url"))
+                        }) =>
+                    {
+                        true
+                    }
+                    _ => return Err("涉及修改已有配置，请保留原配置或单独预览该项目".into()),
+                };
+                for a in ["services", "pages", "workspaces"]
+                    .iter()
+                    .flat_map(|key| actions[*key].as_array().unwrap())
+                {
                     match a["action"].as_str() {
                         Some("create") => create = true,
                         Some("keep") => (),
@@ -214,6 +229,11 @@ impl Core {
             }
             return Ok(output);
         }
+        self.queue_cli_batch(batch, &mut output)?;
+        Ok(output)
+    }
+
+    fn queue_cli_batch(&self, mut batch: Batch, output: &mut Value) -> Result<(), String> {
         if !batch.items.is_empty() {
             let mut batches = self
                 .registration_batches
@@ -229,7 +249,7 @@ impl Core {
             batch.created = Instant::now();
             batches.insert(id, batch);
         }
-        Ok(output)
+        Ok(())
     }
 
     // One short write-gated RPC per project. Rotate the handle before the next
@@ -243,7 +263,9 @@ impl Core {
             .filter(|b| b.created.elapsed().as_secs() < BATCH_TTL)
             .ok_or("批量预览已失效或已使用，请重新预览")?;
         let item = batch.items.pop_front().ok_or("批次为空")?;
+        let index = item.index;
         let mut result = self.write_batch_item(&batch, item);
+        result["index"] = json!(index);
         if !batch.items.is_empty() {
             let next = Uuid::new_v4().to_string();
             result["next_id"] = json!(next);
@@ -267,7 +289,10 @@ impl Core {
             if identity(Path::new(&path))? != item.identity {
                 return Err("目录身份发生变化，请重新预览".into());
             }
-            let plan = self.prepare_registration(&item.manifest)?;
+            let plan = self.prepare_registration(
+                &item.manifest,
+                batch.directory.as_ref().map(|(root, _)| root.as_path()),
+            )?;
             let digest = if batch.directory.is_some() {
                 plan.digest
             } else {

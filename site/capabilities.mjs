@@ -6,22 +6,22 @@ export const capabilities = [
     path: 'M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11H3V7Zm0 3h18',
     zh: {
       title: '项目管理',
-      lead: '记得项目名，忘了放在哪个目录？',
+      lead: '切回项目，直接找到代码和常用后台。',
       items: [
         '扫描代码目录，预览多模块项目，勾选导入后按技术栈、分类和收藏查找。',
-        '为每个项目指定编辑器，打开终端或常用 HTML 页面。',
+        '为每个项目指定编辑器，打开终端或 HTML 页面。悬停「服务」预览配置和建议。',
       ],
-      extra: '悬停「服务」预览已配置的服务和待配置建议，即使没有端口监听。',
+      extra: '按「最近使用」排序。把仓库、成品主页和常用后台链接放在项目卡片里。',
       action: '看扫描与导入',
     },
     en: {
       title: 'Project library',
-      lead: 'Remember the project, but not the folder?',
+      lead: 'Come back to your code and dashboards.',
       items: [
         'Scan and review multi-module projects. Find imported projects by stack, category or favorites.',
-        'Choose an editor per project, open a terminal or jump to a saved HTML page.',
+        'Choose an editor per project, open a terminal or HTML page, and preview service suggestions.',
       ],
-      extra: 'Preview saved services and suggestions even when no port is listening.',
+      extra: 'Sort by recent use. Open repositories, product homepages and custom dashboard links from project cards.',
       action: 'Watch an import',
     },
   },
@@ -34,20 +34,20 @@ export const capabilities = [
       lead: '让 AI 写完代码，也把启动方式留下来。',
       items: [
         '用 devnook-register 让 Codex 或 Claude Code 核对命令、目录和端口。',
-        '确认后登记服务与页面。只保存配置，不会启动项目。',
+        '接入单个项目、批量登记目录，或仅同步选中的项目。启动服务仍需单独确认。',
       ],
-      extra: '按目录批量接入，或仅同步勾选的项目，逐项审阅新增和修正。',
-      action: '试试审阅 AI 变更',
+      extra: '授权后直接保存核实的配置，补齐空白的仓库和主页。也可指定桌面审阅。',
+      action: '体验可选的桌面审阅',
     },
     en: {
       title: 'AI-assisted setup',
       lead: 'Ask your coding assistant how to run the project.',
       items: [
         'Use devnook-register with Codex or Claude Code to check commands, directories and ports.',
-        'Review services and pages before saving. Registration runs no commands.',
+        'Register one project, import a folder or sync selected projects. Starting services requires separate confirmation.',
       ],
-      extra: 'Import a folder or sync selected projects. Review changes individually.',
-      action: 'Review AI changes',
+      extra: 'With your authorization, save verified settings and fill missing project URLs. Desktop review is optional.',
+      action: 'Try optional desktop review',
     },
   },
   {
@@ -59,7 +59,7 @@ export const capabilities = [
       title: '全局快捷启动',
       lead: '不用切换应用，随时搜到启动方案。',
       items: [
-        'DevNook 在菜单栏运行时按 ⌃⌘K，按名称搜索项目、服务、启动方案或快捷页面。',
+        '主窗口按 ⌘K，或在菜单栏运行时从任意应用按 ⌃⌘K，搜索项目、服务、启动方案和项目链接。',
         '用方向键选择，回车预览方案，核对后确认启动。',
         '快捷键冲突时，可以在设置中换一组或停用。',
       ],
@@ -69,7 +69,7 @@ export const capabilities = [
       title: 'Quick Launch',
       lead: 'Call up a project from any app.',
       items: [
-        'With DevNook in the menu bar, press ⌃⌘K to search projects, services, plans and pages.',
+        'Press ⌘K in DevNook or ⌃⌘K from another app to search projects, services, plans and project links.',
         'Use the arrow keys and Return to review a plan before starting.',
         'Change or disable the shortcut in Settings.',
       ],

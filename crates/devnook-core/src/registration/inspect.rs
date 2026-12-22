@@ -81,6 +81,7 @@ impl Core {
             .collect::<Vec<_>>();
         Ok(json!({
             "mode":"inspect","path":path,"project":project.as_ref().map(project_summary),
+            "link_suggestions":resolve_links(&root, project.as_ref(), &DetectedProjectLinks::default(), None)?,
             "services":services,"workspaces":groups,"pages":pages,
             "evidence":evidence,"drafts":drafts,"incomplete":scan.incomplete,"warnings":scan.warnings
         }))

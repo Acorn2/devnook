@@ -14,7 +14,7 @@ export const content = {
     lang: 'zh-CN',
     title: 'DevNook · macOS 开源本地开发工作台',
     description:
-      '无需先开 IDE，在 Mac 上按依赖启动数据库、API 和前端，查看日志、排查端口占用。支持项目扫描与 AI 辅助配置。',
+      '在 Mac 上管理本地项目、仓库和常用后台。按依赖启动数据库、API 和前端，查看日志、排查端口占用，也可让 AI 助手整理项目配置。',
     skip: '跳到正文',
     interactive: '互动体验',
     scenarioMovie: '看 21 秒模拟演示',
@@ -36,7 +36,7 @@ export const content = {
     allFeatures: '全部功能',
     newFeature: '新增',
     capTitle: '项目、服务和端口，都在 DevNook 里。',
-    capIntro: 'v0.1.13 新增全局快捷启动、AI 多项目同步、恢复现场和后台任务检查。',
+    capIntro: '下方介绍当前源码的功能。公开安装包的功能以对应版本的发布说明为准。',
     eyebrow: '开源的 macOS 本地开发工作台',
     heading: ['启动一个项目，', '还要先开 IDE？'],
     intro: [
@@ -81,13 +81,14 @@ export const content = {
     copied: '已复制，可粘贴到 AI 助手中。',
     copyManually: '请手动复制上面的指令。',
     agentsEyebrow: '终端与 AI 助手 · 可选',
-    agentsTitle: ['让 AI 整理启动命令，', '由你确认变更。'],
+    agentsTitle: ['让 AI 核实并保存', '项目配置。'],
     agentsBody:
-      '在 Codex 或 Claude Code 中加载 devnook-register，把下面这段话发到目标项目的会话里。助手可以检查 README、项目入口和启动脚本，整理出一份登记预览。',
+      '在支持链接补齐的新版 DevNook 中安装 devnook-register 2.5.1，并在 Codex 或 Claude Code 的项目会话中加载。助手会先核对差异，再保存有依据的配置。',
     agentExample:
-      '用 devnook-register 检查当前项目的前端、API 和 HTML 报告。核实工作目录、命令和端口，列出待确认项。先给我预览，不要执行项目命令或启停服务。',
+      '用 devnook-register 核实当前项目的启动命令、工作目录和端口，补齐空白的仓库和成品主页。直接保存有明确依据的配置并报告跳过项。保存后回读结果，不执行项目命令或启停服务。',
     agentsNote:
-      '用 devnook-register 2.4.0 也可以把多个项目的变更送到桌面逐项勾选。保存不会启动服务。私有项目请先核对 AI 客户端的数据设置。',
+      '保留已有链接和手动清空的字段。成品主页跳过本地开发地址。想逐项选择时，可明确要求桌面审阅。私有项目请先核对 AI 客户端的数据设置。',
+    agentsBadge: '启动服务需确认',
     agentsLink: '阅读 CLI 与 Agent Skill 使用说明',
     faqEyebrow: 'FAQ',
     faqTitle: '开始之前，你可能想知道。',
@@ -234,7 +235,7 @@ export const content = {
     scenarioMovie: 'Watch the 21s simulation',
     title: 'DevNook · Open-source local development workspace for macOS',
     description:
-      'Start your local development stack on Mac without opening an IDE. Save a plan, review it, and bring your database, API and frontend online in order.',
+      'Manage local projects, repositories and dashboards on your Mac. Start services in dependency order, inspect logs and ports, and ask an AI assistant to set up project configuration.',
     skip: 'Skip to content',
     nav: ['Compare', 'Demos', 'Questions'],
     menu: 'Navigation menu',
@@ -255,7 +256,7 @@ export const content = {
     newFeature: 'New',
     capTitle: 'Projects, services and ports in one workspace.',
     capIntro:
-      'New in v0.1.13: global Quick Launch, multi-project AI sync, session restore and background task inspection.',
+      'These features describe the current source. Check the release notes for what each public installer includes.',
     eyebrow: 'Open-source dev workspace for macOS',
     heading: ['Start your stack.', 'Skip the IDE.'],
     intro: [
@@ -318,13 +319,14 @@ export const content = {
     copied: 'Copied. Paste it into your assistant.',
     copyManually: 'Select and copy the prompt above.',
     agentsEyebrow: 'TERMINAL & AI ASSISTANTS · OPTIONAL',
-    agentsTitle: ['Let AI find the commands.', 'You review the changes.'],
+    agentsTitle: ['Let AI verify and save', 'project settings.'],
     agentsBody:
-      'Load devnook-register in Codex or Claude Code and send this prompt in a project chat. The assistant can check the README, entry points and scripts to prepare a preview.',
+      'Install devnook-register 2.5.1 from an updated DevNook build with link support. Load the Skill in a Codex or Claude Code project chat. The assistant checks the proposed changes before saving verified settings.',
     agentExample:
-      'Use devnook-register to check this project’s frontend, API and HTML reports. Verify directories, commands and ports. Flag uncertainties and stop at a preview. Do not run commands or start or stop services.',
+      'Use devnook-register to verify this project’s startup commands, directories and ports. Fill missing repository and product homepage URLs. Save verified settings, read them back and report skipped items. Do not run project commands or start or stop services.',
     agentsNote:
-      'With devnook-register 2.4.0, you can also review changes across projects in the desktop app. Saving never starts services. Check your AI client’s data settings before sharing private code.',
+      'Existing URLs and fields you cleared stay as they are. Local development URLs are skipped for product homepages. Ask for desktop review to select changes yourself. Check your AI client’s data settings before sharing private code.',
+    agentsBadge: 'CONFIRM TO START SERVICES',
     agentsLink: 'Read the CLI and Agent Skill guide',
     faqEyebrow: 'FAQ',
     faqTitle: 'Before you make yourself at home.',

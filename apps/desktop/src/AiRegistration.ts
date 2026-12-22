@@ -35,11 +35,11 @@ export const scenarios = [
   ],
   [
     '修复启动',
-    '用 devnook-register 排查当前项目无法启动的服务。先确认目标，按已有 ID 只修正错误字段，不新建服务。',
+    '用 devnook-register 排查当前项目无法启动的服务。核实目标，按已有 ID 只修正错误字段，不新建服务。',
   ],
   [
     '同步配置',
-    '用 devnook-register 对比当前项目和已保存的配置，列出新增和需要更新的入口。失效项只提示，不删除。',
+    '用 devnook-register 核对当前项目与已保存的配置，补全遗漏并修正有依据的错误。失效项只提示，不删除。',
   ],
   [
     '批量接入',
@@ -60,16 +60,19 @@ export function scenarioPrompt(index: number, cli: string, root = '', paths: str
     text,
     sync
       ? t(
-          '保留个人偏好，列出待确认项。用 --sync - 提交统一预览后停下，由我在 DevNook 逐项勾选。不要执行项目命令或启停服务。',
+          '保留个人偏好。用 --sync - --dry-run 核对差异，再用 --apply --batch-id 保存本次核实的变更。请直接保存并回读，报告跳过与失败项。不要执行项目命令或启停服务。',
         )
       : batch
         ? t(
-            '汇总新增、保留、跳过和待确认项。用 --batch - --desktop 发送批量预览后停下，由我在 DevNook 桌面勾选并确认保存。不要执行项目命令或启停服务。',
+            '用 --batch - --dry-run 核对批次，再用 --apply --batch-id 保存本次核实的新增项并回读。报告保留、跳过与失败项。不要执行项目命令或启停服务。',
           )
         : t(
-            '先只读检查，说明依据和不确定项。生成登记预览后停下，由我在 DevNook 桌面确认保存。不要执行项目命令或启停服务。',
+            '先只读核实并预检差异，再用 --apply --plan-id 直接保存有依据的变更并回读。报告跳过与失败项。不要执行项目命令或启停服务。',
           ),
     cli ? t('本次调用 Skill 脚本请使用 {{0}}。', ['--cli ' + JSON.stringify(cli)]) : '',
+    index !== 2
+      ? t('补齐空白的代码仓库和成品主页。核实本地证据，有把握才保存，保留用户已有设置。')
+      : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -132,6 +135,8 @@ const fields: Record<string, string> = {
   category: '分类',
   project_type: '项目类型',
   frameworks: '框架',
+  repo_url: '代码仓库地址',
+  homepage_url: '成品 / 主页地址',
   runtime_type: '运行类型',
   executable: '可执行文件',
   args: '启动参数',

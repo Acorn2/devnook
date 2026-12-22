@@ -388,6 +388,9 @@ fn independent_nested_services_and_existing_archives_are_preserved() {
         default_ide: "CURSOR".into(),
         is_favorite: true,
         category: "保留分类".into(),
+        repo_url: None,
+        custom_links: None,
+        homepage_url: None,
     })
     .unwrap();
     let definition = core.service_drafts(&id).unwrap().remove(0).definition;

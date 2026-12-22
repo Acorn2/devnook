@@ -9,7 +9,7 @@
 
 **DevNook keeps your projects, startup commands, logs and listening ports together on your Mac.** Scan a code directory or ask your AI assistant to check how a project runs. Review a saved plan and confirm once to start your database, API and frontend in order, without opening an IDE.
 
-Check the menu bar to see what’s running or trace a busy port back to its project. Search from any app and find forgotten scheduled jobs.
+When you return to a project, open its repository, live site or deployment dashboard from the project library. Check the menu bar for running services, or use Quick Launch from any app to find a project by name or port.
 
 **Download v0.1.13 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.13/DevNook_0.1.13_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.13)
 
@@ -21,7 +21,7 @@ Check the menu bar to see what’s running or trace a busy port back to its proj
 
 Return to a project after two weeks and you may need to find the folder, look up the backend command and figure out who’s using port 3001. DevNook keeps those answers with the project. Write code in your preferred editor and use one place to start services, inspect logs and stop a run.
 
-**New in v0.1.13** · Use **⌃⌘K** from any app, review changes from your AI assistant across projects, restore a session or trace a scheduled script. [Release notes](docs/releases/v0.1.13.md)
+**In the current source** · Sort projects by recent use and open repositories, product homepages and custom links from project cards or Quick Launch. An AI assistant can save verified service settings and fill missing project URLs. Check the release notes for the features in each public installer. [v0.1.13 release notes](docs/releases/v0.1.13.md)
 
 ### Your first session
 
@@ -36,6 +36,8 @@ Return to a project after two weeks and you may need to find the folder, look up
 Scan a directory and review the projects and modules it contains. Import only the ones you need. Filter by name, path, technology, category or listening status. Star frequent projects and organize categories in bulk.
 
 - Switch between cards, a compact list and a table. Choose an installed app such as VS Code, Cursor or a JetBrains IDE per project. Open a terminal, Finder or a saved HTML page.
+- Choose **Recently used** in **All projects** or **Favorites**. Opening an editor, terminal, project page or link through DevNook records local activity. A managed service also records activity when it first becomes ready after startup. [Sorting behavior](docs/USAGE.md#最近使用排序)
+- Add a repository, product homepage and custom links for deployment, design or store dashboards in **Edit project**. Open them from the project card or press **⌘K** and search for terms such as `shop deployment`. [Project links](docs/USAGE.md#代码仓库与产品主页)
 - The service count combines saved configurations and distinct suggestions, independently of active ports. Hover or focus to preview them. External listeners and unsaved AI proposals do not count.
 
 <details>
@@ -49,13 +51,13 @@ Scan a directory and review the projects and modules it contains. Import only th
 
 ### AI-assisted setup
 
-Missed an API in a subdirectory? Ask a Skill-compatible assistant such as Codex or Claude Code to check documentation and entry points, verify commands and ports, and prepare services, dependencies and page shortcuts. Review the changes before saving.
+Ask a Skill-compatible assistant such as Codex or Claude Code to verify commands, working directories and ports. With your authorization, the assistant can save verified service settings and fill missing repository and product homepage URLs. Saving needs no extra desktop confirmation. Starting a service still requires separate confirmation.
 
-Register one project, import a folder or sync selected projects while preserving your preferences. [Installation and four sample requests](#cli-and-ai-assistants)
+Register one project, import a folder or sync selected projects. Ask for desktop review when you want to select changes yourself. [Installation and sample requests](#cli-and-ai-assistants)
 
 ### Global Quick Launch
 
-With DevNook in the menu bar, press **⌃⌘K** from another app. Search projects, services, plans, page shortcuts, paths, PIDs or actual ports. Combine terms such as `shop 3001`. Press Return on a plan to preview it. Starting still requires confirmation.
+Press **⌘K** in the main window, or **⌃⌘K** from another app while DevNook is in the menu bar. Search projects, services, plans, pages, external links, paths, PIDs or actual ports. Combine terms such as `shop 3001`. Press Return on a plan to preview it, then confirm to start.
 
 ### Services and logs
 
@@ -163,29 +165,34 @@ After launching the app, follow [Your first session](#your-first-session). Impor
 
 ### Register projects with an AI assistant
 
-- **Upgrading from v0.1.12?** Replace Skill 1.0.3 with 2.4.0 to use desktop review and selective sync.
-- Install [devnook-register 2.4.0](skills/devnook-register/SKILL.md) from **AI integrations** for Codex, Claude Code or a shared skills directory. Load the updated Skill and connect the desktop and CLI to the same updated Core. The script requires Node.js 20+. [Installation and CLI discovery](skills/devnook-register/references/cli-and-schema.md)
+- Install [devnook-register 2.5.1](skills/devnook-register/SKILL.md) from **AI integrations** in the updated DevNook app for Codex, Claude Code or a shared skills directory. Reload the Skill after an upgrade and connect the desktop and CLI to the same Core with link support. The script requires Node.js 20+. [Installation and CLI discovery](skills/devnook-register/references/cli-and-schema.md)
 
 **Register a project** from its AI chat.
 
-> Use devnook-register to inspect this project’s frontend, API and HTML pages. Verify commands, working directories and ports. Flag uncertainties and stop at a preview. Do not run project commands or start or stop services.
+> Use devnook-register to inspect this project’s frontend, API and HTML pages. Verify commands, working directories, ports and project links. Save verified settings and report skipped items. Do not run project commands or start or stop services.
 
 <details>
-<summary>Examples for repairs, folder imports and selective sync</summary>
+<summary>Examples for links, repairs, folder imports and selective sync</summary>
+
+**Fill project links only** when services are already configured.
+
+> Use devnook-register to fill in this project’s missing repository and product homepage URLs. Check Git remotes, project manifests and the README. Save verified URLs and preserve existing links and service settings.
+
+Fields stay blank when there is no reliable source or when you previously cleared them yourself. Local development addresses are skipped for product homepages.
 
 **Repair a command** after changing a package manager.
 
-> Use devnook-register to inspect existing services. Correct only fields with clear evidence. Preserve IDs, preferences and secret references. Stop at the diff. Do not run project commands or start or stop services.
+> Use devnook-register to inspect existing services. Correct only fields with clear evidence. Preserve IDs, preferences and secret references. Check the diff, save, and verify the result. Do not run project commands or start or stop services.
 
 **[Import a directory](docs/PHASE-3.md#目录批量接入)**. Select **AI integrations → Add folder** and use the generated prompt with the chosen directory.
 
-> Use devnook-register to inventory projects under the selected folder. Check local services and propose only missing entries. Send the batch preview to DevNook and stop. Do not run project commands or start or stop services.
+> Use devnook-register to inventory projects under the selected folder. Check local services, save verified missing entries and verify the result. Do not run project commands or start or stop services.
 
 **[Sync selected projects](docs/PHASE-3.md#指定多项目同步)**. In **Sync projects**, choose existing projects and copy the prompt with their exact paths.
 
-> Sync only the selected projects. Skip their parent directories. Add missing services and correct inaccurate fields by ID and revision. Preserve my preferences, list open questions and stop after submitting a single preview. Do not run project commands or start or stop services.
+> Sync only the selected projects. Skip their parent directories. Add missing services and correct inaccurate fields by ID and revision. Preserve my preferences, save verified changes and report skipped items. Do not run project commands or start or stop services.
 
-Return to **Batch review** and select individual changes. Saving never starts services. Use a folder import for missing items and selective sync for corrections.
+The assistant reports saved and skipped items. Starting a service requires separate confirmation. Use a folder import for missing items and selective sync for corrections.
 
 </details>
 

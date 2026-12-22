@@ -294,12 +294,10 @@ export function serviceFailureRepairPrompt({
         '请先只读检查项目文件（如 package.json、pyproject.toml、Makefile、README 等）和上述日志，判断启动命令或工作目录问题；不要读取 .env，不要直接执行项目脚本或自动启动服务。',
       ),
       t(
-        '确认正确配置后，请复用上面的 service_id（{{0}}）通过 devnook-register（先 --inspect 核对，再 --dry-run 预览，由我在 DevNook 桌面确认保存，不要执行 --apply --plan-id）更新该已有服务配置，不要重复创建新服务。',
+        '用 --inspect 核对 service_id（{{0}}），用 --dry-run 预检差异，再用 --apply --plan-id 直接保存并回读。只更新这个服务中有证据的启动字段。',
         [definition.id],
       ),
-      t(
-        '若尚未安装 devnook-register，可直接给出修改后的启动命令与工作目录建议，方便我在 DevNook 中手动修改。',
-      ),
+      t('如果无法使用 devnook-register，请报告阻塞原因和已核实的结果。'),
     ].join('\n'),
   );
 
@@ -344,11 +342,9 @@ export function projectServiceDiscoveryPrompt({
       '重点补全自动扫描遗漏的服务（例如子目录中的 Python/Go/Java 后端模块或自定义启动脚本），已有服务若配置正确请保持不变，避免创建重复条目；如果前后端需要联动启动，也可顺带建议一个启动方案。',
     ),
     t(
-      '请用 devnook-register 的 --inspect 核对现有配置和启动建议，用 --dry-run 展示差异与依据，由我在 DevNook 桌面确认保存，不要执行 --apply --plan-id。',
+      '用 --inspect 核对现有配置和启动建议，用 --dry-run 检查差异，再用 --apply --plan-id 直接保存已核实的补漏项并回读。',
     ),
-    t(
-      '若尚未安装 devnook-register，可直接列出每个遗漏服务的名称、工作目录、启动命令和预期端口，方便我在 DevNook 中手动添加。',
-    ),
+    t('补齐空白的代码仓库和成品主页。核实本地证据，有把握才保存，保留用户已有设置。'),
   ].join('\n');
 
   return [

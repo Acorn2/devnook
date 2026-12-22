@@ -8,6 +8,7 @@ pub mod ipc;
 pub mod model;
 pub mod process;
 mod process_kind;
+pub mod project_links;
 mod project_pages;
 mod registration;
 pub mod scanner;
@@ -143,6 +144,9 @@ impl Core {
                 default_ide: app.id,
                 category: project.category,
                 is_favorite: project.is_favorite,
+                repo_url: None,
+                custom_links: None,
+                homepage_url: None,
             },
         )
     }
@@ -540,20 +544,25 @@ impl Core {
         }
         Ok(())
     }
+    pub(crate) fn mark_project_used(&self, id: &str) -> Result<(), String> {
+        storage::mark_used(&*self.db.lock().map_err(|_| "项目库锁异常")?, id)
+    }
     pub fn open_project(&self, id: &str, target: &str) -> Result<(), String> {
         let project = self
             .projects()?
             .into_iter()
             .find(|p| p.candidate.id == id)
             .ok_or("项目不存在")?;
-        ide::open(
-            &project,
-            if target == "DEFAULT" {
-                &project.default_ide
-            } else {
-                target
-            },
-            &self.settings()?,
-        )
+        let effective = if target == "DEFAULT" {
+            &project.default_ide
+        } else {
+            target
+        };
+        ide::open(&project, effective, &self.settings()?)?;
+        if effective != "FINDER" {
+            // A bookkeeping failure must never cause a retry of an actual launch.
+            let _ = self.mark_project_used(id);
+        }
+        Ok(())
     }
 }

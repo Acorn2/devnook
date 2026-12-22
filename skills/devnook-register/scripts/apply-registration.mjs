@@ -30,13 +30,14 @@ const CONTROL = /\p{Cc}/u;
 const MAX_CONFIG_BYTES = 131_072;
 const HELP = `用法：node apply-registration.mjs <操作> [--cli <路径>] [--data-dir <隔离目录>]
   --inspect-projects <file|->    只读检查指定的已登记项目，输入绝对路径数组
-  --sync <file|->                提交 {paths,plans} 服务差异，仅桌面确认
+  --sync <file|-> --dry-run      校验 {paths,plans}，返回一次性批次编号
+  --sync <file|->                提交 {paths,plans} 到桌面审阅
   --scan <根目录> [--offset N --limit N]  只读列出候选，指定 limit 时分组盘点
   --batch <file|-> [--dry-run] [--desktop]    统一预览 {root,plans}，只允许新增
-  --apply --batch-id <batch_id>   逐项目保存已确认的批次
+  --apply --batch-id <batch_id>   逐项保存经用户授权的批次
   --inspect <项目目录>             只读查看项目与候选入口
   --plan <file|-> [--dry-run]     预览清单，返回一次性 plan_id
-  --apply --plan-id <plan_id>     只保存已确认的预览，不启动服务`;
+  --apply --plan-id <plan_id>     保存经用户授权的预览配置`;
 
 function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -137,6 +138,33 @@ function directory(value, label, rejectLink = false) {
     // Keep file-system errors independent of the raw input.
   }
   throw new Error(`${label} 必须是存在且可访问的目录${rejectLink ? '，不能是符号链接' : ''}`);
+}
+
+function projectLinks(input) {
+  const links = fields(input, 'links', ['repo_url', 'homepage_url']);
+  for (const [key, raw] of Object.entries(links)) {
+    const label = `links.${key}`;
+    requireValue(
+      typeof raw === 'string' && Buffer.byteLength(trim(raw)) <= 2048,
+      `${label} 必须是有效链接`,
+    );
+    const value = trim(raw);
+    let parsed;
+    try {
+      parsed = new URL(value);
+    } catch {
+      throw new Error(`${label} 必须是有效的 HTTP(S) 链接`);
+    }
+    requireValue(
+      /^https?:\/\/[^/]/i.test(value) &&
+        !/[\\\p{White_Space}\p{Cc}]/u.test(value) &&
+        !parsed.username &&
+        !parsed.password &&
+        !SECRET_TEXT.test(value),
+      `${label} 必须是有效的 HTTP(S) 链接且不含凭据`,
+    );
+  }
+  return links;
 }
 
 function projectInput(input) {
@@ -470,11 +498,13 @@ function ordered(roots, dependenciesOf, limit = Infinity) {
 export function validatePlan(input) {
   const {
     project,
+    links: suppliedLinks,
     services = [],
     workspaces = [],
     pages = [],
-  } = fields(input, '登记清单', ['project', 'services', 'workspaces', 'pages']);
+  } = fields(input, '登记清单', ['project', 'links', 'services', 'workspaces', 'pages']);
   const root = projectInput(project);
+  if (Object.hasOwn(input, 'links')) projectLinks(suppliedLinks);
   const definitions = array(services, 'services').map((value, index) =>
     // These placeholders are for static validation only. Only Core can merge an ID patch.
     serviceInput(
@@ -590,10 +620,13 @@ function parseOptions(args) {
   requireValue(!options.desktop || options.batch, '--desktop 仅用于批量预览');
   if (options.sync || options.inspectProjects) {
     const mode = options.sync ? 'sync' : 'inspect-projects';
+    const allowed = ['--' + mode, '--cli', '--data-dir'];
+    if (options.sync) allowed.push('--dry-run');
     requireValue(
-      [...seen].every((k) => ['--' + mode, '--cli', '--data-dir'].includes(k)),
+      [...seen].every((k) => allowed.includes(k)),
       '同步操作不能与其他选项混用',
     );
+    options.syncCliPreview = mode === 'sync' && seen.has('--dry-run');
     options.mode = mode;
   } else if (options.scan) {
     requireValue(
@@ -918,7 +951,7 @@ function inspectProjects(call, file) {
   return { mode: 'inspect-projects', paths, results };
 }
 
-function syncProjects(call, file) {
+function syncProjects(call, file, cliPreview) {
   const input = fields(readJson(file), '同步清单', ['paths', 'plans']);
   const paths = syncPaths(input.paths);
   const scope = new Set(paths);
@@ -927,7 +960,7 @@ function syncProjects(call, file) {
       project,
       services,
       review = [],
-    } = fields(item, '项目清单', ['project', 'services', 'review']);
+    } = fields(item, '项目清单', ['project', 'services', 'links', 'review']);
     const { path: dir } = fields(project, '同步项目', ['path']);
     requireValue(scope.delete(dir), '项目未选中或重复提交');
     for (const label of array(review, 'review', 512))
@@ -949,15 +982,18 @@ function syncProjects(call, file) {
         return null;
       }
     });
-    return { project, services: checked, review };
+    const links = Object.hasOwn(item, 'links') ? projectLinks(item.links) : undefined;
+    return { project, services: checked, review, links };
   });
-  const result = call(['registration', 'preview', '--sync', '--file', '-'], {
-    input: JSON.stringify({ paths, plans }),
-  });
+  const result = call(
+    ['registration', 'preview', '--sync', ...(cliPreview ? ['--cli-apply'] : []), '--file', '-'],
+    { input: JSON.stringify({ paths, plans }) },
+  );
   requireValue(
     result?.mode === 'sync' &&
-      result.desktop === true &&
-      !result.batch_id &&
+      (cliPreview
+        ? result.desktop === false && Boolean(result.summary?.ready) === Boolean(result.batch_id)
+        : result.desktop === true && !result.batch_id) &&
       Array.isArray(result.results) &&
       JSON.stringify(result.paths) === JSON.stringify(paths),
     '同步预览不匹配，请重新盘点',
@@ -985,7 +1021,7 @@ function main(args) {
       result = inspectProjects(call, options.inspectProjects);
       break;
     case 'sync':
-      result = syncProjects(call, options.sync);
+      result = syncProjects(call, options.sync, options.syncCliPreview);
       break;
     case 'scan':
       result = scan(call, options);

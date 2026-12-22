@@ -5731,3 +5731,154 @@ main.preferences-page {
   min-height: 1.75rem;
   padding: 0.15rem 0.35rem;
 }
+
+/* Project external links (repository and product/homepage URLs). */
+.project-external-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+.project-link-button {
+  min-width: var(--control-height-small);
+  min-height: var(--control-height-small);
+}
+:is(.projects-compact, .projects-table) .project-external-links > button {
+  min-height: var(--control-height-small);
+  min-width: 1.75rem;
+  padding: 0 0.2rem;
+}
+.project-links-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.project-links-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: var(--type-control);
+  color: var(--text-secondary);
+}
+.project-links-header .text-button {
+  min-height: var(--control-height-small);
+  font-size: var(--type-meta);
+  color: var(--accent);
+}
+.project-link-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.project-link-input-row {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.project-link-input-row > input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--type-meta);
+}
+.project-link-input-row > .icon-button {
+  flex-shrink: 0;
+}
+.project-link-suggestion {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.project-links-section small,
+.project-link-suggestion span {
+  overflow-wrap: anywhere;
+  font-size: var(--type-meta);
+  color: var(--text-secondary);
+}
+.project-link-suggestion button {
+  flex: none;
+  color: var(--accent);
+}
+:is(.projects-compact, .projects-table).has-links {
+  --project-action-width: 19.5rem;
+}
+@media (max-width: 1023px) {
+  :is(.projects-compact, .projects-table).has-links {
+    --project-action-width: 15.5rem;
+  }
+  :is(.projects-compact, .projects-table)
+    .project-card-bottom.with-links
+    .project-service-trigger
+    > span {
+    display: none;
+  }
+}
+
+.projects-grid .with-links {
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+@container project-actions (max-width: 38rem) {
+  .has-custom .with-links .project-pages-trigger:not(.custom-links-trigger) > span,
+  .has-custom .with-links .open-ide > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+}
+@container project-actions (max-width: 30rem) {
+  .with-links .project-pages-trigger > span,
+  .with-links .open-ide > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+}
+@container project-actions (max-width: 24rem) {
+  .with-links .project-service-trigger > span {
+    display: none;
+  }
+}
+.custom-link-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto;
+  gap: 0.4rem;
+  align-items: center;
+}
+.custom-link-row input {
+  min-width: 0;
+  width: 100%;
+}
+.custom-link-row input[type='url'] {
+  font: var(--type-meta) var(--mono);
+}
+.custom-link-row button:last-child:hover {
+  color: var(--danger);
+}
+:is(.projects-compact, .projects-table).has-custom {
+  --project-action-width: 21.5rem;
+}
+@media (max-width: 1023px) {
+  :is(.projects-compact, .projects-table).has-custom {
+    --project-action-width: 17.5rem;
+  }
+}
+@container project-actions (max-width: 21rem) {
+  .has-custom .with-links > button,
+  .has-custom .with-links .project-link-button,
+  .has-custom .with-links .open-with-control > button {
+    min-width: 1.8rem;
+    padding-inline: 0.2rem;
+  }
+  .has-custom .with-links .open-with-control {
+    min-width: 3.6rem;
+  }
+  .has-custom .with-links .project-pages-trigger > svg:last-child:not(:first-child) {
+    display: none;
+  }
+}

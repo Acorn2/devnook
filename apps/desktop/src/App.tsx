@@ -16,14 +16,15 @@ import {
   Activity,
   CalendarClock,
   ArrowLeft,
-  ArrowDownUp,
   ChevronRight,
   CircleHelp,
   Code2,
   Copy,
+  ExternalLink,
   Folder,
   FolderOpen,
   FolderSearch,
+  GitBranch,
   Grid2X2,
   Workflow,
   Info,
@@ -98,20 +99,28 @@ import { observeExternalStop } from './ServicePorts';
 import ProcessCommand from './ProcessCommand';
 import CategoryPicker from './CategoryPicker';
 import { ProjectBatchBar, ProjectCheckbox } from './ProjectSelection';
-import { useProjectPresentation } from './ProjectPresentation';
+import {
+  projectOrder,
+  usageSnapshot,
+  useProjectPresentation,
+  type ProjectSort,
+} from './ProjectPresentation';
 import ScanModal from './ScanModal';
 import OpenWith, { AppSelect, TerminalSelect, appName } from './OpenWith';
 import { open as chooseApplication } from '@tauri-apps/plugin-dialog';
 import { CopyButton, EmptyState, Modal, ProjectGlyph, ProjectWelcome, Tags } from './components';
+import { changedLinks, linkFields, linkSuggestions } from './ProjectLinks';
 import { projectColor } from './ColorLabels';
 import {
   defaults,
   typeNames,
+  type DetectedProjectLinks,
   type DevelopmentApp,
   type DevelopmentApps,
   type PortBinding,
   type ProcessDetail,
   type Project,
+  type ProjectLinkKind,
   type ServiceDefinition,
   type ServiceRun,
   type ServiceView,
@@ -147,7 +156,9 @@ export default function App() {
   const [mainNavigation, setMainNavigation] = useState<MainNavigation | null>(null);
   const [page, setPage] = useState<Page>('overview');
   const [projects, replaceProjects] = useState<Project[]>([]);
+  const [usage, setUsage] = useState(() => usageSnapshot([]));
   const projectRead = useRef(0);
+  const orderPending = useRef(false);
   const setProjects = useCallback((update: SetStateAction<Project[]>) => {
     projectRead.current++;
     replaceProjects(update);
@@ -253,7 +264,8 @@ export default function App() {
   } = useProjectPresentation();
   const { view, groupBy, sort, collapsedCategories } = presentation;
   const [scanOpen, setScanOpen] = useState(false);
-  const [editing, setEditing] = useState<Project | null>(null);
+  const [editor, setEditor] = useState<{ project: Project; focusLinks?: boolean } | null>(null);
+  const editing = editor?.project;
   const [batchMode, setBatchMode] = useState(false);
   const [selectedProjectIds, setSelectedProjectIds] = useState<string[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
@@ -391,6 +403,7 @@ export default function App() {
       .then(([p, s]) => {
         if (!cancelled) {
           setProjects(p);
+          setUsage(usageSnapshot(p));
           setSettings(s);
           setCoreReady(true);
         }
@@ -409,7 +422,13 @@ export default function App() {
     const version = ++projectRead.current;
     try {
       const values = await call<Project[]>('list_projects');
-      if (projectRead.current === version) replaceProjects(values);
+      if (projectRead.current === version) {
+        replaceProjects(values);
+        if (orderPending.current) {
+          orderPending.current = false;
+          setUsage(usageSnapshot(values));
+        }
+      }
     } catch (error) {
       if (projectRead.current === version) report(error);
     }
@@ -422,6 +441,17 @@ export default function App() {
       void focused.then((unlisten) => unlisten());
     };
   }, [coreReady, windowVisible, refreshProjects]);
+  // Freeze the order while browsing. Focus, polling and opening links may
+  // update project data but must not move rows beneath the pointer.
+  const refreshProjectOrder = useCallback(async () => {
+    orderPending.current = true;
+    await refreshProjects();
+  }, [refreshProjects]);
+  useEffect(() => {
+    if (coreReady && sort === 'used' && (page === 'all' || page === 'favorites')) {
+      void refreshProjectOrder();
+    }
+  }, [page, coreReady, sort, refreshProjectOrder]);
   const refreshApps = useCallback(async () => {
     if (!native) return;
     const request = ++appRequest.current;
@@ -631,16 +661,21 @@ export default function App() {
         return false;
       if (filter !== 'ALL' && p.project_type !== filter) return false;
       if (category !== null && p.category !== category) return false;
-      return [p.name, p.canonical_path, p.category, ...p.frameworks, ...p.build_tools]
+      return [
+        p.name,
+        p.canonical_path,
+        p.category,
+        p.repo_url || '',
+        p.homepage_url || '',
+        ...(p.custom_links ?? []).flatMap((link) => [link.name, link.url]),
+        ...p.frameworks,
+        ...p.build_tools,
+      ]
         .join(' ')
         .toLowerCase()
         .includes(query.toLowerCase());
     })
-    .sort((a, b) =>
-      sort === 'name'
-        ? a.name.localeCompare(b.name, dateLocale())
-        : b.created_at - a.created_at || a.name.localeCompare(b.name, dateLocale()),
-    );
+    .sort(projectOrder(sort, usage, dateLocale()));
   const groupedProjects = new Map<string, Project[]>();
   for (const project of filtered) {
     const items = groupedProjects.get(project.category) || [];
@@ -700,7 +735,7 @@ export default function App() {
     setSelectedProjectIds([]);
   }
 
-  async function saveProject(project: Project) {
+  async function saveProject(project: Project, before?: Project) {
     setProjects(
       await call<Project[]>('edit_project', {
         edit: {
@@ -709,9 +744,27 @@ export default function App() {
           default_ide: project.default_ide,
           category: project.category,
           is_favorite: project.is_favorite,
+          ...(before ? changedLinks(before, project) : {}),
         },
       }),
     );
+  }
+  async function openProjectLink(project: Project, kind: ProjectLinkKind) {
+    setActionBusy(true);
+    try {
+      await call<string>('open_project_link', { projectId: project.id, kind });
+      notify(
+        kind === 'REPO'
+          ? t('已打开仓库地址')
+          : kind === 'HOMEPAGE'
+            ? t('已打开成品主页')
+            : t('已打开自定义链接'),
+      );
+    } catch (e) {
+      report(e);
+    } finally {
+      setActionBusy(false);
+    }
   }
 
   async function update(project: Project) {
@@ -877,9 +930,18 @@ export default function App() {
     setPage('ports');
   }
 
+  const relative = useMemo(
+    () => new Intl.RelativeTimeFormat(dateLocale(), { numeric: 'auto', style: 'short' }),
+    [language],
+  );
   function renderProjects(items: Project[]) {
+    const hasLinks = items.some((p) => p.repo_url || p.homepage_url || p.custom_links?.length);
+    const hasCustom = items.some((p) => p.custom_links?.length);
+    const now = Date.now();
     return (
-      <div className={`projects projects-${view} ${batchMode ? 'projects-selection' : ''}`}>
+      <div
+        className={`projects projects-${view} ${hasCustom ? 'has-custom' : ''} ${hasLinks ? 'has-links' : ''} ${batchMode ? 'projects-selection' : ''}`}
+      >
         {view === 'table' && (
           <div className="table-head">
             <span>{t('项目')}</span>
@@ -889,7 +951,18 @@ export default function App() {
           </div>
         )}
         {items.map((project) => {
-          const subtitle = !isGrouped && project.category;
+          const used = sort === 'used' && usage.get(project.id);
+          const minutes = used ? Math.max(0, Math.floor((now - used) / 60000)) : 0;
+          const when = !used
+            ? ''
+            : minutes < 1
+              ? t('刚刚')
+              : minutes < 60
+                ? relative.format(-minutes, 'minute')
+                : minutes < 1440
+                  ? relative.format(-Math.floor(minutes / 60), 'hour')
+                  : relative.format(-Math.floor(minutes / 1440), 'day');
+          const subtitle = [!isGrouped && project.category, when].filter(Boolean).join(' · ');
           const listening = lastRefresh ? projectListeners.get(project.id) : undefined;
           const portNumbers = listening ? [...listening.ports].sort((a, b) => a - b) : [];
           const status = listening
@@ -918,7 +991,11 @@ export default function App() {
                 )}
                 <button
                   className="project-title-button"
-                  title={project.name}
+                  title={
+                    used
+                      ? project.name + ' · ' + t('最近使用') + ' ' + time(used / 1000)
+                      : project.name
+                  }
                   disabled={batchBusy}
                   onClick={() => {
                     endBatch();
@@ -1001,7 +1078,7 @@ export default function App() {
                 )}
               </div>
               <div
-                className={`project-card-bottom ${project.pages?.length ? 'with-project-pages' : ''}`}
+                className={`project-card-bottom ${project.repo_url || project.homepage_url || project.custom_links?.length ? 'with-links' : ''} ${project.pages?.length ? 'with-project-pages' : ''}`}
               >
                 <ProjectServices
                   project={project}
@@ -1022,10 +1099,49 @@ export default function App() {
                   project={project}
                   services={pageServices}
                   disabled={!coreReady || actionBusy || batchBusy}
-                  manage={() => setEditing(project)}
+                  manage={() => setEditor({ project })}
                   report={report}
                   notify={notify}
                 />
+                {(project.repo_url || project.homepage_url) && (
+                  <div className="project-external-links">
+                    {project.repo_url && (
+                      <button
+                        type="button"
+                        className="icon-button project-link-button"
+                        title={t('打开代码仓库：{{0}}', [project.repo_url])}
+                        aria-label={t('打开 {{0}} 的代码仓库', [project.name])}
+                        disabled={!coreReady || actionBusy || batchBusy}
+                        onClick={() => void openProjectLink(project, 'REPO')}
+                      >
+                        <GitBranch size={16} />
+                      </button>
+                    )}
+                    {project.homepage_url && (
+                      <button
+                        type="button"
+                        className="icon-button project-link-button"
+                        title={t('打开成品主页：{{0}}', [project.homepage_url])}
+                        aria-label={t('打开 {{0}} 的成品主页', [project.name])}
+                        disabled={!coreReady || actionBusy || batchBusy}
+                        onClick={() => void openProjectLink(project, 'HOMEPAGE')}
+                      >
+                        <ExternalLink size={16} />
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!!project.custom_links?.length && (
+                  <ProjectPagesMenu
+                    project={project}
+                    services={pageServices}
+                    disabled={!coreReady || actionBusy || batchBusy}
+                    manage={() => setEditor({ project, focusLinks: true })}
+                    report={report}
+                    notify={notify}
+                    customLink={(id) => void openProjectLink(project, { CUSTOM: id })}
+                  />
+                )}
                 <OpenWith
                   project={project}
                   catalog={appCatalog}
@@ -1041,7 +1157,7 @@ export default function App() {
                   className="icon-button"
                   aria-label={t('管理 {{0}}', [project.name])}
                   disabled={batchBusy}
-                  onClick={() => setEditing(project)}
+                  onClick={() => setEditor({ project })}
                 >
                   <MoreHorizontal size={18} />
                 </button>
@@ -1232,6 +1348,10 @@ export default function App() {
                 setTool(null);
                 void openShortcutPage(project, page, notify).catch(report);
               }}
+              openLink={(project, kind) => {
+                setTool(null);
+                void openProjectLink(project, kind);
+              }}
               scan={openScan}
               pins={currentGroup(shortcutGroups.value).pins}
               projects={projects}
@@ -1400,7 +1520,7 @@ export default function App() {
             >
               <div className="page-heading-main">
                 {page === 'integrations' ? (
-                  <p>{t('把指令发给 AI 助手，再回到这里核对并保存。')}</p>
+                  <p>{t('把指令发给 AI 助手，它会核实并保存配置。')}</p>
                 ) : (
                   !batchMode && (
                     <div className="heading-stats">
@@ -1458,7 +1578,7 @@ export default function App() {
                     title={t('刷新')}
                     onClick={() => {
                       void refresh();
-                      void refreshProjects().then(refreshDrafts);
+                      void refreshProjectOrder().then(refreshDrafts);
                     }}
                     disabled={!coreReady || refreshing}
                   >
@@ -1548,7 +1668,7 @@ export default function App() {
                   portServiceId={portReturn?.serviceId}
                   returnToPorts={portReturn ? () => setPage('ports') : undefined}
                   back={() => navigate('all')}
-                  editProject={setEditing}
+                  editProject={(project) => setEditor({ project })}
                   updateProject={update}
                   launchProject={launch}
                   inspectPort={(pid) => {
@@ -1854,18 +1974,18 @@ export default function App() {
                           { value: 'category', label: t('按分类分组') },
                         ]}
                       />
-                      <button
-                        className="text-button"
-                        onClick={() =>
-                          setPresentation((current) => ({
-                            ...current,
-                            sort: current.sort === 'recent' ? 'name' : 'recent',
-                          }))
+                      <Select
+                        aria-label={t('项目排序')}
+                        value={sort}
+                        onValueChange={(value) =>
+                          setPresentation((current) => ({ ...current, sort: value as ProjectSort }))
                         }
-                      >
-                        <ArrowDownUp size={13} />
-                        {sort === 'recent' ? t('最近添加') : t('名称排序')}
-                      </button>
+                        options={[
+                          { value: 'used', label: t('最近使用') },
+                          { value: 'recent', label: t('最近添加') },
+                          { value: 'name', label: t('名称排序') },
+                        ]}
+                      />
                     </div>
                   </div>
                   {batchMode && (
@@ -2051,6 +2171,7 @@ export default function App() {
       {editing && (
         <ProjectModal
           key={editing.id}
+          focusLinks={editor?.focusLinks}
           project={projects.find((project) => project.id === editing.id) ?? editing}
           pageChanged={(updated) =>
             setProjects((current) =>
@@ -2067,16 +2188,17 @@ export default function App() {
           appsError={t(appsError)}
           chooseApp={chooseApp}
           refreshApps={refreshApps}
-          close={() => setEditing(null)}
+          close={() => setEditor(null)}
           launch={launch}
+          openLink={openProjectLink}
           save={async (p) => {
-            await saveProject(p);
-            setEditing(null);
+            await saveProject(p, editing);
+            setEditor(null);
             notify(t('项目档案已保存'));
           }}
           remove={() => {
             setRemoving(editing);
-            setEditing(null);
+            setEditor(null);
           }}
           notify={notify}
         />
@@ -2216,6 +2338,7 @@ function RemoveProjectDialog({
 
 function ProjectModal({
   project,
+  focusLinks,
   pageChanged,
   categories,
   catalog,
@@ -2226,10 +2349,12 @@ function ProjectModal({
   close,
   save,
   launch,
+  openLink,
   remove,
   notify,
 }: {
   project: Project;
+  focusLinks?: boolean;
   pageChanged: (project: Project) => void;
   categories: string[];
   catalog: DevelopmentApps | null;
@@ -2240,12 +2365,51 @@ function ProjectModal({
   close: () => void;
   save: (p: Project) => Promise<void>;
   launch: (p: Project, target?: string) => Promise<void>;
+  openLink: (p: Project, kind: ProjectLinkKind) => Promise<void>;
   remove: () => void;
   notify: (s: string) => void;
 }) {
   const [edit, setEdit] = useState(project);
+  const customSection = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusLinks) return;
+    const section = customSection.current;
+    section?.scrollIntoView({ block: 'center' });
+    section?.querySelector('input')?.focus({ preventScroll: true });
+  }, [focusLinks]);
   const [busy, setBusy] = useState(false);
+  const [detecting, setDetecting] = useState(false);
   const [failure, setFailure] = useState('');
+  const [alternatives, setAlternatives] = useState<DetectedProjectLinks>({});
+  const [linkNote, setLinkNote] = useState('');
+  async function detectLinks() {
+    if (busy || detecting) return;
+    setFailure('');
+    setLinkNote('');
+    setAlternatives({});
+    setDetecting(true);
+    try {
+      const detected = await call<DetectedProjectLinks>('detect_project_links', {
+        projectId: project.id,
+      });
+      const { fill, alternatives } = linkSuggestions(edit, detected);
+      setEdit((current) => ({ ...current, ...fill }));
+      setAlternatives(alternatives);
+      setLinkNote(
+        !detected.repo_url && !detected.homepage_url
+          ? t('未在本地配置中检测到仓库或主页地址')
+          : Object.keys(fill).length
+            ? t('已填入空白项，保存后生效')
+            : Object.keys(alternatives).length
+              ? t('检测到其他地址，可选择替换')
+              : t('当前地址与检测结果一致'),
+      );
+    } catch (e) {
+      setFailure(errorText(e));
+    } finally {
+      setDetecting(false);
+    }
+  }
   return (
     <Modal
       className="project-editor"
@@ -2259,7 +2423,7 @@ function ProjectModal({
           id="project-preferences"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (busy) return;
+            if (busy || detecting) return;
             setFailure('');
             setBusy(true);
             try {
@@ -2327,6 +2491,167 @@ function ProjectModal({
                 />
               </div>
             </div>
+            <div className="project-links-section">
+              <div className="project-links-header">
+                <span>{t('外部链接')}</span>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy || detecting}
+                  onClick={() => void detectLinks()}
+                >
+                  <RefreshCw size={13} className={detecting ? 'spin' : ''} />
+                  {detecting ? t('正在检测…') : t('从本地检测')}
+                </button>
+              </div>
+              {linkNote && <small role="status">{linkNote}</small>}
+              {linkFields.map((field) => {
+                const repo = field === 'repo_url';
+                const id = repo ? 'project-repo-url' : 'project-homepage-url';
+                const value = edit[field]?.trim() ?? '';
+                const changed = value !== (project[field] ?? '');
+                const openLabel = repo ? t('打开代码仓库') : t('打开成品主页');
+                const suggestion = alternatives[field];
+                return (
+                  <div className="project-link-field" key={field}>
+                    <label htmlFor={id}>{repo ? t('代码仓库地址') : t('成品 / 主页地址')}</label>
+                    <div className="project-link-input-row">
+                      <input
+                        id={id}
+                        type="url"
+                        maxLength={2048}
+                        placeholder="https://..."
+                        disabled={busy || detecting}
+                        value={edit[field] ?? ''}
+                        onChange={(e) => {
+                          setEdit({ ...edit, [field]: e.target.value });
+                          setLinkNote('');
+                        }}
+                      />
+                      {value && (
+                        <CopyButton
+                          text={value}
+                          label={repo ? t('复制仓库地址') : t('复制主页地址')}
+                          done={() => {
+                            setFailure('');
+                            notify(t('链接已复制'));
+                          }}
+                          failed={(e) => setFailure(errorText(e))}
+                        />
+                      )}
+                      <button
+                        type="button"
+                        className="icon-button"
+                        title={changed ? t('请先保存更改后再打开') : openLabel}
+                        aria-label={openLabel}
+                        disabled={busy || detecting || !value || changed}
+                        onClick={() => void openLink(project, repo ? 'REPO' : 'HOMEPAGE')}
+                      >
+                        {repo ? <GitBranch size={16} /> : <ExternalLink size={16} />}
+                      </button>
+                    </div>
+                    {suggestion && suggestion !== value && (
+                      <div className="project-link-suggestion">
+                        <span>{suggestion}</span>
+                        <button
+                          type="button"
+                          className="text-button"
+                          disabled={busy || detecting}
+                          onClick={() => {
+                            setEdit({ ...edit, [field]: suggestion });
+                            setLinkNote('');
+                          }}
+                        >
+                          {repo ? t('替换仓库地址') : t('替换主页地址')}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div ref={customSection} className="project-links-section custom-links">
+              <div className="project-links-header">
+                <span>{t('自定义链接')}</span>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() => {
+                    setEdit({
+                      ...edit,
+                      custom_links: [...(edit.custom_links ?? []), { id: '', name: '', url: '' }],
+                    });
+                  }}
+                >
+                  <Plus size={14} />
+                  {t('添加链接')}
+                </button>
+              </div>
+              {!edit.custom_links?.length && (
+                <small>{t('添加部署、设计稿或商店后台，可用 ⌘K 搜索。')}</small>
+              )}
+              {edit.custom_links?.map((link, index) => {
+                const updateField = (field: 'name' | 'url', value: string) =>
+                  setEdit({
+                    ...edit,
+                    custom_links: edit.custom_links?.map((item, i) =>
+                      i === index ? { ...item, [field]: value } : item,
+                    ),
+                  });
+                const saved = project.custom_links?.find((item) => item.id === link.id);
+                const unchanged = saved && saved.url === link.url.trim();
+                return (
+                  <div key={link.id || 'new-' + index} className="custom-link-row">
+                    <input
+                      required
+                      autoFocus={!link.id}
+                      maxLength={60}
+                      disabled={busy}
+                      aria-label={t('链接名称 {{0}}', [index + 1])}
+                      placeholder={t('名称，如部署')}
+                      value={link.name}
+                      onChange={(e) => updateField('name', e.target.value)}
+                    />
+                    <input
+                      type="url"
+                      required
+                      maxLength={2048}
+                      disabled={busy}
+                      aria-label={t('链接地址 {{0}}', [index + 1])}
+                      placeholder="https://..."
+                      value={link.url}
+                      onChange={(e) => updateField('url', e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="icon-button"
+                      disabled={busy || !unchanged}
+                      title={unchanged ? t('打开链接') : t('请先保存更改后再打开')}
+                      aria-label={t('打开链接 {{0}}', [link.name || index + 1])}
+                      onClick={() => void openLink(project, { CUSTOM: link.id })}
+                    >
+                      <ExternalLink size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      disabled={busy}
+                      title={t('移除链接')}
+                      aria-label={t('移除链接 {{0}}', [link.name || index + 1])}
+                      onClick={() =>
+                        setEdit({
+                          ...edit,
+                          custom_links: edit.custom_links?.filter((_, i) => i !== index),
+                        })
+                      }
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
             <label className="checkbox-label">
               <input
                 type="checkbox"
@@ -2376,7 +2701,12 @@ function ProjectModal({
         <button type="button" className="button secondary" disabled={busy} onClick={close}>
           {t('取消')}
         </button>
-        <button type="submit" form="project-preferences" className="button primary" disabled={busy}>
+        <button
+          type="submit"
+          form="project-preferences"
+          className="button primary"
+          disabled={busy || detecting}
+        >
           {busy ? t('正在保存…') : t('保存更改')}
         </button>
       </div>

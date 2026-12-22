@@ -273,11 +273,9 @@ function PromptComposer({ notify, report }: Pick<IntegrationProps, 'notify' | 'r
       if (!navigator.clipboard) throw new Error(t('当前窗口无法访问剪贴板，请手动选择文本复制。'));
       await navigator.clipboard.writeText(text);
       notify(
-        sync
-          ? t('同步指令已复制，请发给助手，再回到这里勾选服务。')
-          : batch
-            ? t('指令已复制，请发给助手，再回到这里勾选项目。')
-            : t('指令已复制，请在目标项目的 AI 会话中发送。'),
+        batch || sync
+          ? t('指令已复制，请发给 AI 助手。')
+          : t('指令已复制，请在目标项目的 AI 会话中发送。'),
       );
     } catch (e) {
       report(e);
@@ -377,8 +375,8 @@ function PromptComposer({ notify, report }: Pick<IntegrationProps, 'notify' | 'r
           {scenarioPrompt(index, '', root, paths) ||
             t(
               sync
-                ? '勾选要同步的项目，复制指令给助手，再回到这里核对服务差异。'
-                : '选择包含多个项目的目录，复制指令给助手，再回到这里勾选项目。',
+                ? '选择要同步的项目。助手会核实并保存配置。'
+                : '选择包含多个项目的目录。助手会核实并登记可保存的项目和服务。',
             )}
         </p>
         {text && cli && (

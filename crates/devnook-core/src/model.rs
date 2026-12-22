@@ -33,12 +33,29 @@ pub struct Candidate {
     pub components: Vec<ComponentCandidate>,
     #[serde(default)]
     pub boundary: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::project_links::saved_url",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub repo_url: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "crate::project_links::saved_url",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub homepage_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
     #[serde(flatten)]
     pub candidate: Candidate,
+    // Missing provenance on older records protects existing non-empty links.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_manual: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage_manual: Option<bool>,
     pub default_ide: String,
     pub is_favorite: bool,
     pub category: String,
@@ -46,6 +63,10 @@ pub struct Project {
     pub updated_at: u64,
     #[serde(default)]
     pub pages: Vec<ProjectPage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub custom_links: Vec<crate::project_links::CustomLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_used_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +124,12 @@ pub struct ProjectEdit {
     pub default_ide: String,
     pub is_favorite: bool,
     pub category: String,
+    #[serde(default)]
+    pub repo_url: Option<String>,
+    #[serde(default)]
+    pub homepage_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom_links: Option<Vec<crate::project_links::CustomLink>>,
 }
 
 fn default_terminal() -> String {

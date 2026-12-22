@@ -36,7 +36,7 @@ test('installation controls leave linked, unknown and newer installations alone'
     );
   }
 });
-test('four prompts explicitly defer confirmation to the desktop and preserve the CLI path', () => {
+test('single-project prompts delegate verified saves and preserve the CLI path', () => {
   for (const language of ['zh-CN', 'en-US']) {
     initializeLanguage(language);
     const cli = '/Local Apps/DevNook';
@@ -45,8 +45,9 @@ test('four prompts explicitly defer confirmation to the desktop and preserve the
     for (const text of prompts) {
       assert.ok(text.includes('--cli "/Local Apps/DevNook"'));
       assert.ok(text.includes('devnook-register'));
-      assert.match(text, language === 'zh-CN' ? /桌面确认保存/ : /I will confirm/);
-      assert.ok(!text.includes('--apply'));
+      assert.match(text, /--apply --plan-id/);
+      assert.match(text, language === 'zh-CN' ? /直接保存/ : /save verified changes directly/);
+      assert.doesNotMatch(text, /桌面确认保存|I will confirm/);
     }
     assert.ok(!scenarioPrompt(0, '').includes('--cli'));
   }
@@ -99,7 +100,7 @@ test('review shows both argument lists, resolves references and exposes only env
   }
 });
 
-test('folder prompts require a directory and request desktop-only review', () => {
+test('folder prompts authorize saving only within the selected directory', () => {
   for (const language of ['zh-CN', 'en-US']) {
     initializeLanguage(language);
     const index = scenarios.findIndex(([name]) => name === '批量接入');
@@ -108,14 +109,14 @@ test('folder prompts require a directory and request desktop-only review', () =>
     const prompt = scenarioPrompt(index, '/bin/devnook', root);
     assert.ok(prompt.includes(JSON.stringify(root)));
     assert.ok(prompt.includes('--cli "/bin/devnook"'));
-    assert.match(prompt, language === 'zh-CN' ? /桌面勾选/ : /select projects in DevNook/);
-    assert.match(prompt, /--batch - --desktop/);
-    assert.doesNotMatch(prompt, /本次对话中确认|--apply/);
+    assert.match(prompt, /--batch - --dry-run/);
+    assert.match(prompt, /--apply --batch-id/);
+    assert.doesNotMatch(prompt, /--desktop|本次对话中确认/);
     assert.ok(!scenarioPrompt(0, '', root).includes(root));
   }
 });
 
-test('sync prompt includes only selected project paths and has no direct apply step', () => {
+test('sync prompt delegates saving for selected projects without scanning their parents', () => {
   for (const language of ['zh-CN', 'en-US']) {
     initializeLanguage(language);
     const index = scenarios.findIndex(([name]) => name === '多项目同步');
@@ -125,8 +126,19 @@ test('sync prompt includes only selected project paths and has no direct apply s
     assert.ok(text.includes(JSON.stringify(dirs)));
     assert.ok(text.includes('--cli "/Local Apps/DevNook"'));
     assert.match(text, /--inspect-projects -/);
-    assert.match(text, /--sync -/);
-    assert.doesNotMatch(text, /--apply|--scan|--batch|\/other/);
+    assert.match(text, /--sync - --dry-run/);
+    assert.match(text, /--apply --batch-id/);
+    assert.doesNotMatch(text, /--scan|--desktop|\/other/);
+    assert.match(
+      text,
+      language === 'zh-CN'
+        ? /补齐空白的代码仓库和成品主页/
+        : /Fill missing repository and product URLs/,
+    );
     assert.ok(!scenarioPrompt(0, '', '', dirs).includes(dirs[1]));
+    assert.doesNotMatch(
+      scenarioPrompt(2, ''),
+      /补齐空白的代码仓库和成品主页|Fill missing repository and product URLs/,
+    );
   }
 });

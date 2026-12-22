@@ -25,7 +25,7 @@ pub(crate) fn plain_file(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
 }
 
-fn git_boundary(path: &Path) -> bool {
+pub(crate) fn git_boundary(path: &Path) -> bool {
     fs::symlink_metadata(path.join(".git"))
         .is_ok_and(|m| !m.file_type().is_symlink() && (m.is_file() || m.is_dir()))
 }
@@ -238,6 +238,7 @@ fn identify_with_hints(
     frameworks.dedup();
     tools.sort();
     tools.dedup();
+    let detected_links = crate::project_links::detect_project_links(path);
     Some(Candidate {
         id: Uuid::new_v4().to_string(),
         name: path
@@ -263,6 +264,8 @@ fn identify_with_hints(
         imported: false,
         components: vec![],
         boundary: String::new(),
+        repo_url: detected_links.repo_url,
+        homepage_url: detected_links.homepage_url,
     })
 }
 

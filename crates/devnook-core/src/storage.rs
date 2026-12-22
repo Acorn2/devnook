@@ -73,7 +73,9 @@ pub fn import(
     settings: &Settings,
     complete: bool,
 ) -> Result<Vec<Project>, String> {
-    let tx = db.transaction().map_err(|e| e.to_string())?;
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
     for mut candidate in candidates {
         let existing: Option<String> = tx
             .query_row(
@@ -86,9 +88,28 @@ pub fn import(
         if let Some(payload) = existing {
             let mut project: Project =
                 serde_json::from_str(&payload).map_err(|e| format!("项目档案损坏：{e}"))?;
+            // Never erase a link on missing evidence (including incomplete scans).
+            if !project
+                .repo_manual
+                .unwrap_or(project.candidate.repo_url.is_some())
+                && candidate.repo_url.is_some()
+            {
+                project.candidate.repo_url = candidate.repo_url.take();
+                project.repo_manual = Some(false);
+            }
+            if !project
+                .homepage_manual
+                .unwrap_or(project.candidate.homepage_url.is_some())
+                && candidate.homepage_url.is_some()
+            {
+                project.candidate.homepage_url = candidate.homepage_url.take();
+                project.homepage_manual = Some(false);
+            }
             if complete {
                 candidate.id = project.candidate.id.clone();
                 candidate.name = project.candidate.name.clone();
+                candidate.repo_url = project.candidate.repo_url.take();
+                candidate.homepage_url = project.candidate.homepage_url.take();
                 candidate.imported = true;
                 project.candidate = candidate;
             } else {
@@ -113,19 +134,14 @@ pub fn import(
                 .components
                 .sort_by(|a, b| a.canonical_path.cmp(&b.canonical_path));
             project.updated_at = now();
-            tx.execute(
-                "UPDATE projects SET payload=?1 WHERE id=?2",
-                params![
-                    serde_json::to_string(&project).map_err(|e| e.to_string())?,
-                    project.candidate.id
-                ],
-            )
-            .map_err(|e| e.to_string())?;
+            update_project(&tx, &project)?;
             continue;
         }
         candidate.id = Uuid::new_v4().to_string();
         candidate.imported = true;
         let project = Project {
+            repo_manual: Some(false),
+            homepage_manual: Some(false),
             default_ide: settings.default_ide.clone(),
             candidate,
             is_favorite: false,
@@ -133,6 +149,8 @@ pub fn import(
             created_at: now(),
             updated_at: now(),
             pages: Vec::new(),
+            custom_links: Vec::new(),
+            last_used_ms: None,
         };
         tx.execute(
             "INSERT OR IGNORE INTO projects(id,canonical_path,payload) VALUES (?1,?2,?3)",
@@ -159,9 +177,22 @@ pub fn project(db: &Connection, id: &str) -> Result<Project, String> {
     .ok_or_else(|| "项目记录不存在".into())
 }
 
+// A runner may first reach READY while another client is editing the project.
+// Update the single JSON field atomically, and preserve it on whole-record saves.
+pub(crate) fn mark_used(db: &Connection, id: &str) -> Result<(), String> {
+    db.execute(
+        "UPDATE projects SET payload=json_set(payload,'$.last_used_ms',?1)
+        WHERE id=?2 AND coalesce(json_extract(payload,'$.last_used_ms'),0) < ?1",
+        params![crate::model::now_millis(), id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn update_project(db: &Connection, project: &Project) -> Result<(), String> {
     db.execute(
-        "UPDATE projects SET payload=?1 WHERE id=?2",
+        "UPDATE projects SET payload=CASE WHEN json_extract(payload,'$.last_used_ms') IS NULL THEN ?1
+         ELSE json_set(?1,'$.last_used_ms',json_extract(payload,'$.last_used_ms')) END WHERE id=?2",
         params![
             serde_json::to_string(project).map_err(|e| e.to_string())?,
             project.candidate.id
@@ -178,6 +209,7 @@ pub fn upsert_registered_project(
     category: Option<String>,
     project_type: Option<String>,
     frameworks: Option<Vec<String>>,
+    links: Option<crate::project_links::DetectedProjectLinks>,
     settings: &Settings,
 ) -> Result<Project, String> {
     let existing = db
@@ -195,6 +227,8 @@ pub fn upsert_registered_project(
         candidate.id = Uuid::new_v4().to_string();
         candidate.imported = true;
         Project {
+            repo_manual: Some(false),
+            homepage_manual: Some(false),
             candidate,
             default_ide: settings.default_ide.clone(),
             is_favorite: false,
@@ -202,6 +236,8 @@ pub fn upsert_registered_project(
             created_at: timestamp,
             updated_at: timestamp,
             pages: Vec::new(),
+            custom_links: Vec::new(),
+            last_used_ms: None,
         }
     };
     if let Some(name) = name.filter(|value| !value.is_empty()) {
@@ -215,6 +251,22 @@ pub fn upsert_registered_project(
     }
     if let Some(frameworks) = frameworks.filter(|values| !values.is_empty()) {
         project.candidate.frameworks = frameworks;
+    }
+    if let Some(links) = links {
+        if existing.is_none() {
+            project.candidate.repo_url = links.repo_url;
+            project.candidate.homepage_url = links.homepage_url;
+        } else {
+            let links = links.only_missing(Some(&project));
+            if let Some(url) = links.repo_url {
+                project.candidate.repo_url = Some(url);
+                project.repo_manual = Some(false);
+            }
+            if let Some(url) = links.homepage_url {
+                project.candidate.homepage_url = Some(url);
+                project.homepage_manual = Some(false);
+            }
+        }
     }
     project.updated_at = timestamp;
     if existing.is_some() {
@@ -250,11 +302,31 @@ pub fn edit(db: &Connection, edit: ProjectEdit) -> Result<Vec<Project>, String> 
         return Err("项目名称或分类长度不合法".into());
     }
     validate_ide(&edit.default_ide)?;
+    let repo_url = match edit.repo_url {
+        Some(raw) => Some(crate::project_links::validate_external_url(&raw)?),
+        None => None,
+    };
+    let homepage_url = match edit.homepage_url {
+        Some(raw) => Some(crate::project_links::validate_external_url(&raw)?),
+        None => None,
+    };
     let mut project = project(db, &edit.id)?;
+    if let Some(links) = edit.custom_links {
+        project.custom_links =
+            crate::project_links::normalize_custom_links(links, &project.custom_links)?;
+    }
     project.candidate.name = edit.name.trim().into();
     project.default_ide = edit.default_ide;
     project.category = edit.category.trim().into();
     project.is_favorite = edit.is_favorite;
+    if let Some(value) = repo_url {
+        project.candidate.repo_url = value;
+        project.repo_manual = Some(true);
+    }
+    if let Some(value) = homepage_url {
+        project.candidate.homepage_url = value;
+        project.homepage_manual = Some(true);
+    }
     project.updated_at = now();
     update_project(db, &project)?;
     list(db)

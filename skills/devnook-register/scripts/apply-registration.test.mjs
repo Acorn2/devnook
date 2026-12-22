@@ -1092,5 +1092,231 @@ test('指定多项目同步：不同父目录、逐服务勾选、版本失效�
       ]).summary.keep,
       2,
     );
+
+    const syncPreview = (plans) => call(['--sync', '-', '--dry-run'], { paths: [a, b], plans });
+    const syncInput = [
+      {
+        project: { path: a },
+        services: [patch(0, 'Worker', { args: ['run', 'worker-cli'] }), service('Admin')],
+        review: ['Unknown entry'],
+      },
+      {
+        project: { path: b },
+        services: [patch(1, 'API', { args: ['run', 'api-cli'] })],
+      },
+    ];
+    const reviewed = (await gui('list')).map((entry) => entry.review_id);
+    const before = inspect();
+    const queued = syncPreview(syncInput);
+    assert.equal(queued.desktop, false);
+    assert.equal(queued.summary.ready, 3);
+    assert.equal(queued.summary.review, 1);
+    assert.ok(queued.batch_id);
+    assert.deepEqual(
+      (await gui('list')).map((entry) => entry.review_id),
+      reviewed,
+    );
+    assert.deepEqual(inspect(), before);
+
+    // A stale row is skipped while subsequent valid rows still save.
+    apply({
+      project: { path: a },
+      services: [{ id: patch(0, 'Worker').id, args: ['run', 'manual'] }],
+    });
+    const applied = spawnSync(
+      process.execPath,
+      [SCRIPT, '--cli', CLI, '--data-dir', dataDir, '--apply', '--batch-id', queued.batch_id],
+      { encoding: 'utf8' },
+    );
+    assert.equal(applied.status, 1, applied.stderr);
+    const report = JSON.parse(applied.stdout);
+    assert.equal(report.status, 'partial');
+    assert.deepEqual(
+      report.results.map((r) => [r.index, r.status]),
+      [
+        [0, 'failed'],
+        [1, 'complete'],
+        [3, 'complete'],
+      ],
+    );
+    assert.throws(() => call(['--apply', '--batch-id', queued.batch_id]));
+    const [updatedAlpha, updatedBeta] = inspect().results;
+    assert.deepEqual(updatedAlpha.services.find(({ name }) => name === 'Worker').args, [
+      'run',
+      'manual',
+    ]);
+    assert.ok(updatedAlpha.services.some(({ name }) => name === 'Admin'));
+    assert.ok(updatedAlpha.services.every(({ name }) => name !== 'Unknown entry'));
+    assert.deepEqual(updatedBeta.services.find(({ name }) => name === 'API').args, [
+      'run',
+      'api-cli',
+    ]);
+    assert.ok((await rpc(socket, 'list_services')).every((s) => s.current_run === null));
+    assert.equal(
+      syncPreview([{ project: { path: a }, services: [service('Admin')] }]).batch_id,
+      undefined,
+    );
+  });
+});
+
+test('AI registration fills repository and product URLs across single, sync and folder modes', async (t) => {
+  if (!existsSync(CLI)) return t.skip('请先运行 pnpm build:cli');
+  const { parent } = fixture(t);
+  const dataDir = path.join(parent, 'data');
+  mkdirSync(dataDir, { mode: 0o700 });
+  const folder = path.join(parent, 'workspace');
+  const makeProject = (dir) => {
+    mkdirSync(path.join(dir, '.git'), { recursive: true });
+    writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { dev: 'vite' } }));
+    return dir;
+  };
+  const one = makeProject(path.join(folder, 'one'));
+  const two = makeProject(path.join(parent, 'client', 'two'));
+  const three = makeProject(path.join(folder, 'three'));
+  const gitRemote = (dir, url) =>
+    writeFileSync(path.join(dir, '.git/config'), '[remote "origin"]\n    url = ' + url + '\n');
+  const homepage = (dir, url) =>
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        scripts: { dev: 'vite' },
+        homepage: url,
+      }),
+    );
+
+  await withIsolatedCore(t, dataDir, async (socket) => {
+    const invoke = (args, input) => {
+      const result = spawnSync(
+        process.execPath,
+        [SCRIPT, '--cli', CLI, '--data-dir', dataDir, ...args],
+        {
+          input: input === undefined ? undefined : JSON.stringify(input),
+          encoding: 'utf8',
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    const inspect = (dir) => invoke(['--inspect', dir]);
+    const preview = (input) => invoke(['--plan', '-', '--dry-run'], input);
+    const apply = (plan) => invoke(['--apply', '--plan-id', plan.plan_id]);
+    const sync = (plans) => invoke(['--sync', '-', '--dry-run'], { paths: [one, two], plans });
+    const applyBatch = (plan) => invoke(['--apply', '--batch-id', plan.batch_id]);
+    const repo = 'https://github.com/example/one';
+    const publicSite = 'https://one.example.org';
+    gitRemote(one, 'https://fixturecredential@github.com/example/one.git?token=fixturecredential');
+    homepage(one, repo + '#readme');
+    const inspection = inspect(one);
+    assert.equal(inspection.project, null);
+    assert.deepEqual(inspection.link_suggestions, { repo_url: repo });
+    assert.ok(!JSON.stringify(inspection).includes('fixturecredential'));
+    const first = preview({ project: { path: one }, links: { homepage_url: publicSite } });
+    assert.equal(first.actions.project.changes.repo_url.after, repo);
+    assert.equal(first.actions.project.changes.homepage_url.after, publicSite);
+    assert.equal(inspect(one).project, null);
+    assert.equal(apply(first).status, 'complete');
+    const saved = inspect(one).project;
+    assert.equal(saved.repo_url, repo);
+    assert.equal(saved.homepage_url, publicSite);
+    await rpc(socket, 'edit_project_links', {
+      edit: {
+        id: saved.id,
+        name: saved.name,
+        default_ide: 'VSCODE',
+        category: '个人',
+        is_favorite: true,
+        repo_url: '',
+      },
+    });
+
+    assert.equal(apply(preview({ project: { path: two } })).status, 'complete');
+    homepage(two, 'https://two.example.org');
+    gitRemote(two, 'git@github.com:example/two.git');
+    assert.deepEqual(inspect(one).link_suggestions, {});
+    const plans = [
+      {
+        project: { path: one },
+        links: { repo_url: repo, homepage_url: 'https://ignored.example.org' },
+        services: [],
+      },
+      {
+        project: { path: two },
+        links: {},
+        services: [{ name: 'Web', runtime_type: 'NODE', executable: 'npm', args: ['run', 'dev'] }],
+      },
+    ];
+    const batch = sync(plans);
+    assert.equal(batch.summary.ready, 2);
+    assert.equal(batch.summary.new_services, 1);
+    assert.equal(batch.summary.link_projects, 1);
+    assert.deepEqual(
+      batch.results.map((r) => [r.kind ?? 'service', r.status]),
+      [
+        ['links', 'keep'],
+        ['service', 'ready'],
+        ['links', 'ready'],
+      ],
+    );
+    assert.equal(inspect(two).project.repo_url, null);
+    assert.equal(applyBatch(batch).status, 'complete');
+    assert.equal(inspect(one).project.repo_url, null);
+    assert.equal(inspect(one).project.homepage_url, publicSite);
+    assert.equal(inspect(one).project.category, '个人');
+    assert.equal(inspect(two).project.repo_url, 'https://github.com/example/two');
+    assert.equal(inspect(two).project.homepage_url, 'https://two.example.org');
+    assert.equal(sync(plans).batch_id, undefined);
+
+    assert.equal(apply(preview({ project: { path: three } })).status, 'complete');
+    homepage(three, 'https://three.example.org');
+    const folderBatch = invoke(['--batch', '-', '--dry-run'], {
+      root: folder,
+      plans: [{ project: { path: three }, links: {} }],
+    });
+    assert.equal(folderBatch.summary.ready, 1);
+    assert.equal(folderBatch.summary.new_services, 0);
+    assert.equal(applyBatch(folderBatch).status, 'complete');
+    assert.equal(inspect(three).project.homepage_url, 'https://three.example.org');
+
+    const local = makeProject(path.join(folder, 'local-only'));
+    homepage(local, 'http://localhost:1420');
+    assert.deepEqual(inspect(local).link_suggestions, {});
+    const localPlan = preview({ project: { path: local }, links: {} });
+    assert.equal(apply(localPlan).project.homepage_url, null);
+    gitRemote(three, 'git@github.com:example/old.git');
+    const stale = preview({ project: { path: three }, links: {} });
+    assert.equal(stale.actions.project.changes.repo_url.after, 'https://github.com/example/old');
+    gitRemote(three, 'git@github.com:example/new.git');
+    const staleApply = spawnSync(
+      process.execPath,
+      [SCRIPT, '--cli', CLI, '--data-dir', dataDir, '--apply', '--plan-id', stale.plan_id],
+      { encoding: 'utf8' },
+    );
+    assert.notEqual(staleApply.status, 0);
+    assert.match(staleApply.stderr, /配置已变化/);
+
+    const unsafe = spawnSync(
+      process.execPath,
+      [SCRIPT, '--cli', CLI, '--data-dir', dataDir, '--plan', '-', '--dry-run'],
+      {
+        input: JSON.stringify({
+          project: { path: three },
+          links: { repo_url: 'https://fixtureuser:fixturepass@github.com/example/three' },
+        }),
+        encoding: 'utf8',
+      },
+    );
+    assert.notEqual(unsafe.status, 0);
+    assert.ok(!unsafe.stderr.includes('fixturepass'));
+    await assert.rejects(
+      rpc(socket, 'registration_preview', {
+        plan: {
+          project: { path: three },
+          links: { repo_url: 'https://example.org/?access_token=fixturecredential' },
+        },
+      }),
+      /令牌/,
+    );
+    assert.equal(inspect(three).project.repo_url, null);
+    assert.ok((await rpc(socket, 'list_services')).every((s) => s.current_run === null));
   });
 });

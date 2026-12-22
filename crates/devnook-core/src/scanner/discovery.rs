@@ -135,28 +135,40 @@ pub(super) fn group(
             .iter()
             .find(|candidate| candidate.canonical_path == owner_text)
             .cloned()
-            .unwrap_or_else(|| Candidate {
-                id: Uuid::new_v4().to_string(),
-                name: owner
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into(),
-                root_path: owner_text.clone(),
-                canonical_path: owner_text.clone(),
-                project_type: "MIXED".into(),
-                frameworks: vec![],
-                build_tools: vec![],
-                evidence: vec![],
-                is_git: boundary == "GIT",
-                is_monorepo: false,
-                parent_path: None,
-                runnable: false,
-                needs_review: false,
-                imported: false,
-                components: vec![],
-                boundary: String::new(),
+            .unwrap_or_else(|| {
+                let detected_links = crate::project_links::detect_project_links(&owner);
+                Candidate {
+                    id: Uuid::new_v4().to_string(),
+                    name: owner
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into(),
+                    root_path: owner_text.clone(),
+                    canonical_path: owner_text.clone(),
+                    project_type: "MIXED".into(),
+                    frameworks: vec![],
+                    build_tools: vec![],
+                    evidence: vec![],
+                    is_git: boundary == "GIT",
+                    is_monorepo: false,
+                    parent_path: None,
+                    runnable: false,
+                    needs_review: false,
+                    imported: false,
+                    components: vec![],
+                    boundary: String::new(),
+                    repo_url: detected_links.repo_url,
+                    homepage_url: detected_links.homepage_url,
+                }
             });
+        if project.repo_url.is_none() {
+            if let Some(repo) = crate::project_links::worktree_repo(root, &owner) {
+                let links = crate::project_links::deduplicate(Some(repo), project.homepage_url);
+                project.repo_url = links.repo_url;
+                project.homepage_url = links.homepage_url;
+            }
+        }
         project.components = members
             .iter()
             .filter(|candidate| candidate.canonical_path != owner_text || candidate.runnable)

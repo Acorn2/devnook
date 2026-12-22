@@ -426,6 +426,9 @@ fn component_evidence_survives_reopen_and_bounded_rescan_without_overwriting_pre
         category: "保留分类".into(),
         default_ide: "CURSOR".into(),
         is_favorite: true,
+        repo_url: None,
+        custom_links: None,
+        homepage_url: None,
     })
     .unwrap();
     let p = scan(&core, temp.path().join("app").as_path(), 1);

@@ -92,6 +92,9 @@ fn explicit_registration_and_rescan_preserve_project_preferences_and_pages() {
             category: "Data".into(),
             default_ide: "CURSOR".into(),
             is_favorite: true,
+            repo_url: None,
+            custom_links: None,
+            homepage_url: None,
         })
         .unwrap();
     assert_eq!(edited[0].pages, expected);

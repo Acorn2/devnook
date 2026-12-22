@@ -831,8 +831,11 @@ fn node_http_start_restart_logs_and_managed_attribution() {
     d.readiness.url = format!("http://127.0.0.1:{port}/health");
     let d = h.save(d);
     assert!(h.core.service_history(&d.id).unwrap().is_empty());
+    let usage = || h.core.projects().unwrap()[0].last_used_ms;
+    assert_eq!(usage(), None);
     let started = h.start(&d);
     let ready = h.state(&d.id, ServiceState::Ready);
+    let first_used = wait(usage);
     assert!(health::http_ready(&d.readiness.url));
     assert!(h.core.prepare_service_action(&d.id, "start").is_err());
     assert!(h
@@ -882,13 +885,16 @@ fn node_http_start_restart_logs_and_managed_attribution() {
         .lines
         .iter()
         .any(|l| l.contains("[stderr]") && l.contains("NODE_STDERR")));
+    assert_eq!(usage(), Some(first_used));
     let p = h.core.prepare_service_action(&d.id, "restart").unwrap();
     let restarted = h.core.confirm_service_action(&p.token).unwrap();
     assert_ne!(restarted.id, ready.id);
     assert!(h.core.confirm_service_action(&p.token).is_err());
     h.state(&d.id, ServiceState::Ready);
+    let restarted_used = wait(|| usage().filter(|time| *time > first_used));
     assert!(h.core.service_history(&d.id).unwrap().len() >= 2);
     h.stopped(&d.id);
+    assert_eq!(usage(), Some(restarted_used));
     assert!(!h.core.ports().unwrap().iter().any(|p| p.port == port));
     assert!(!h
         .core

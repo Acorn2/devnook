@@ -118,6 +118,9 @@ fn persistence_dedup_edit_and_remove_preserve_source() {
         default_ide: "CURSOR".into(),
         is_favorite: true,
         category: "产品".into(),
+        repo_url: Some("https://git.test/owner/app".into()),
+        custom_links: None,
+        homepage_url: Some("https://app.devnook.test".into()),
     })
     .unwrap();
     let settings = Settings {
@@ -132,6 +135,14 @@ fn persistence_dedup_edit_and_remove_preserve_source() {
     assert_eq!(project.candidate.name, "Changed");
     assert!(project.is_favorite);
     assert_eq!(project.category, "产品");
+    assert_eq!(
+        project.candidate.repo_url.as_deref(),
+        Some("https://git.test/owner/app")
+    );
+    assert_eq!(
+        project.candidate.homepage_url.as_deref(),
+        Some("https://app.devnook.test")
+    );
     assert_eq!(core.settings().unwrap().refresh_seconds, 5);
     core.remove_project(&id).unwrap();
     assert!(core.projects().unwrap().is_empty());
@@ -330,4 +341,154 @@ fn real_macos_discovery_identity_assignment_and_confirmed_sigterm() {
     }
     assert!(core.ports().unwrap().iter().all(|b| b.pid != pid));
     assert!(core.inspect(pid).is_err());
+}
+
+#[test]
+fn project_links_refresh_without_overwriting_manual_or_cleared_values() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let db = root.join("registry.db");
+    let core = Core::new(&db).unwrap();
+    let fixtures = |name: &str| {
+        write(
+            root,
+            "app/package.json",
+            &format!(r#"{{"homepage":"https://{name}.test"}}"#),
+        );
+        write(
+            root,
+            "app/.git/config",
+            &format!("[remote \"origin\"]\nurl = git@github.com:org/{name}.git"),
+        );
+    };
+    fixtures("first");
+    let first = import_all(&core, root).remove(0);
+    assert_eq!(
+        first.candidate.repo_url.as_deref(),
+        Some("https://github.com/org/first")
+    );
+    fixtures("next");
+    let next = import_all(&core, root).remove(0);
+    assert_eq!(
+        next.candidate.repo_url.as_deref(),
+        Some("https://github.com/org/next")
+    );
+    assert_eq!(
+        next.candidate.homepage_url.as_deref(),
+        Some("https://next.test")
+    );
+    let mut edit = ProjectEdit {
+        id: first.candidate.id.clone(),
+        name: "demo".into(),
+        category: String::new(),
+        is_favorite: false,
+        default_ide: "VSCODE".into(),
+        repo_url: Some(String::new()),
+        custom_links: None,
+        homepage_url: Some("https://demo.test/?token=x".into()),
+    };
+    assert!(core.edit_project(edit.clone()).is_err());
+    assert_eq!(
+        core.projects().unwrap()[0].candidate.repo_url,
+        next.candidate.repo_url
+    );
+    edit.homepage_url = Some("https://manual.test".into());
+    core.edit_project(edit).unwrap();
+    drop(core);
+    fixtures("third");
+    let core = Core::new(&db).unwrap();
+    let saved = import_all(&core, root).remove(0);
+    assert_eq!(saved.candidate.id, first.candidate.id);
+    assert_eq!(saved.candidate.repo_url, None);
+    assert_eq!(
+        saved.candidate.homepage_url.as_deref(),
+        Some("https://manual.test")
+    );
+}
+
+#[test]
+fn custom_links_are_validated_atomically_and_survive_import_and_preferences() {
+    use devnook_core::project_links::CustomLink;
+    let temp = TempDir::new().unwrap();
+    write(temp.path(), "app/package.json", "{}");
+    let database = temp.path().join("registry.db");
+    let core = Core::new(&database).unwrap();
+    let project = import_all(&core, temp.path()).remove(0);
+    let link = CustomLink {
+        id: String::new(),
+        name: "  Deploy ".into(),
+        url: " https://dashboard.test/org?tab=builds ".into(),
+    };
+    let mut edit = ProjectEdit {
+        id: project.candidate.id,
+        name: "app".into(),
+        default_ide: "VSCODE".into(),
+        category: String::new(),
+        is_favorite: false,
+        repo_url: None,
+        homepage_url: None,
+        custom_links: Some(vec![link.clone()]),
+    };
+    let first = core.edit_project(edit.clone()).unwrap().remove(0);
+    let mut saved = first.custom_links[0].clone();
+    assert!(!saved.id.is_empty());
+    assert_eq!(saved.name, "Deploy");
+    assert_eq!(saved.url, "https://dashboard.test/org?tab=builds");
+    edit.name = "changed".into();
+    for bad in [
+        CustomLink {
+            name: " ".into(),
+            ..link.clone()
+        },
+        CustomLink {
+            name: "x".repeat(61),
+            ..link.clone()
+        },
+        CustomLink {
+            url: "https://test.invalid/?signature=x".into(),
+            ..link.clone()
+        },
+        CustomLink {
+            url: "file:///tmp/test".into(),
+            ..link.clone()
+        },
+        CustomLink {
+            url: "".into(),
+            ..link.clone()
+        },
+        CustomLink {
+            id: "another-project".into(),
+            ..link.clone()
+        },
+    ] {
+        edit.custom_links = Some(vec![bad]);
+        assert!(core.edit_project(edit.clone()).is_err());
+    }
+    edit.custom_links = Some(vec![
+        saved.clone(),
+        CustomLink {
+            name: "deploy".into(),
+            ..link
+        },
+    ]);
+    assert!(core.edit_project(edit.clone()).is_err());
+    let unchanged = core.projects().unwrap().remove(0);
+    assert_eq!(unchanged.candidate.name, "app");
+    assert_eq!(unchanged.custom_links, first.custom_links);
+    saved.name = "发布".into();
+    saved.url = "https://example.org/new".into();
+    edit.custom_links = Some(vec![saved.clone()]);
+    core.edit_project(edit.clone()).unwrap();
+    edit.custom_links = None;
+    edit.is_favorite = true;
+    core.edit_project(edit.clone()).unwrap();
+    drop(core);
+    let core = Core::new(&database).unwrap();
+    let after = import_all(&core, temp.path()).remove(0);
+    assert_eq!(after.custom_links, vec![saved]);
+    assert_eq!(after.last_used_ms, None);
+    assert!(core.open_project(&edit.id, "INVALID").is_err());
+    assert_eq!(core.projects().unwrap()[0].last_used_ms, None);
+    edit.custom_links = Some(vec![]);
+    assert!(core.edit_project(edit).unwrap()[0].custom_links.is_empty());
 }
