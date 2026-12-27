@@ -251,3 +251,12 @@ Apple Silicon 和 Intel 的 DMG 与校验文件均已从 GitHub Releases 重新�
 - Intel Mac 安装包 [DevNook_0.1.14_x64.dmg](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_x64.dmg)，6,989,941 字节，SHA-256 `ff02f412076ab32cb5d2f4ebbaa571f5d3cb42d5f843136f6f532e02d0595e7a`。[校验文件](https://github.com/Acorn2/devnook/releases/download/v0.1.14/SHA256SUMS-x86_64)。
 
 四个公开资产均已重新下载，与本地发行文件逐一比对并通过两个架构的校验。
+
+## v0.1.15 存储空间排查与 AI 指令精简
+
+[GitHub Release v0.1.15](https://github.com/Acorn2/devnook/releases/tag/v0.1.15) 提供 Apple Silicon 与 Intel 安装包。两份包均面向 macOS 12+，采用 ad-hoc 签名，尚未公证。功能与验证范围见[双语发布说明](releases/v0.1.15.md)。
+
+- Apple Silicon 安装包 [DevNook_0.1.15_aarch64.dmg](https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_aarch64.dmg)，6,427,820 字节，SHA-256 `db7926011df623830c5ba0f5bc5bad78b6f4995a487b51a243ee65e668328006`。[校验文件](https://github.com/Acorn2/devnook/releases/download/v0.1.15/SHA256SUMS)。
+- Intel Mac 安装包 [DevNook_0.1.15_x64.dmg](https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_x64.dmg)，7,082,314 字节，SHA-256 `f8e31883d56d8d51d7c8a828ee0ed0cd761704ea5e117a21052e521297fa75a1`。[校验文件](https://github.com/Acorn2/devnook/releases/download/v0.1.15/SHA256SUMS-x86_64)。
+
+四个资产的上传状态、文件字节数与 GitHub 报告的 SHA-256 digest 均已与本地发行文件核对一致。

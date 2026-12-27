@@ -4,8 +4,8 @@
     {
       "arch": "aarch64",
       "minMacOS": "12.0",
-      "published": false,
-      "url": null,
+      "published": true,
+      "url": "https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_aarch64.dmg",
       "dmgBytes": 6427820,
       "appBytes": 18090542,
       "sha256": "db7926011df623830c5ba0f5bc5bad78b6f4995a487b51a243ee65e668328006",
@@ -15,8 +15,8 @@
     {
       "arch": "x86_64",
       "minMacOS": "12.0",
-      "published": false,
-      "url": null,
+      "published": true,
+      "url": "https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_x64.dmg",
       "dmgBytes": 7082314,
       "appBytes": 19583246,
       "sha256": "f8e31883d56d8d51d7c8a828ee0ed0cd761704ea5e117a21052e521297fa75a1",
