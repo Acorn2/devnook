@@ -11,7 +11,7 @@
 
 切回项目时，可以直接打开仓库、产品主页和常用后台。用菜单栏查看运行中的服务，或从任意应用唤起快速启动，按项目名或端口找到入口。
 
-**下载 v0.1.14 · macOS 12+**　[Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_x64.dmg) · [发布说明与校验文件](https://github.com/Acorn2/devnook/releases/tag/v0.1.14)
+**下载 v0.1.15 · macOS 12+**　[Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_x64.dmg) · [发布说明与校验文件](https://github.com/Acorn2/devnook/releases/tag/v0.1.15)
 
 [![模拟启动 PostgreSQL、Meridian API 和前端，逐个显示就绪状态、监听端口和日志](site/assets/launchpad-zh.gif)](https://acorn2.github.io/devnook/#try)
 
@@ -21,11 +21,11 @@
 
 隔了两周再打开一个项目，可能得先找目录，翻 README，确认后端用哪个环境，再弄清是谁占了 3001。DevNook 把这些信息留在项目旁边。平时照常用喜欢的编辑器写代码，需要启动、查日志或停服务时，回到同一个入口。
 
-**v0.1.14 新增**　项目可以按「最近使用」排序，仓库、成品主页和自定义链接可从项目卡片或快速启动打开。AI 助手可以核实并直接保存服务配置，也能补齐有依据的仓库和主页地址。[查看 v0.1.14 发布说明](docs/releases/v0.1.14.md)
+**v0.1.15 新增**　新增「存储空间」页面与只读 CLI `devnook disk scan`，按项目分组排查已登记项目内的 `.tmp`、`.deriveddata` 和 `.next/cache`，默认仅移入废纸篓并自动保护交接文档、工具链、Git 已追踪文件与运行中项目；支持侧栏、菜单栏与严重低空间 Dock `!` 三层提醒及可配置阈值。同时精简「AI 集成」与项目服务中的 AI 指令文案。[查看 v0.1.15 发布说明](docs/releases/v0.1.15.md)
 
 ### 第一次用 DevNook
 
-1. 根据芯片核对 DMG 校验值，Apple Silicon 对照 `SHA256SUMS`，Intel 对照 `SHA256SUMS-x86_64`。将 DevNook 拖入「应用程序」。两个安装包均采用 ad-hoc 签名，尚未完成 Developer ID 签名和 Apple 公证，首次打开可能被系统阻止。[查看校验说明](docs/releases/v0.1.14.md)
+1. 根据芯片核对 DMG 校验值，Apple Silicon 对照 `SHA256SUMS`，Intel 对照 `SHA256SUMS-x86_64`。将 DevNook 拖入「应用程序」。两个安装包均采用 ad-hoc 签名，尚未完成 Developer ID 签名和 Apple 公证，首次打开可能被系统阻止。[查看校验说明](docs/releases/v0.1.15.md)
 2. 点击「扫描项目」，选择代码目录，在候选列表中导入一个熟悉的项目。进入「服务」，核对建议的启动命令、工作目录和预期端口，保存配置。
 3. 确认启动，查看实际监听端口和日志。如果要一起启动多个服务，设置好依赖和就绪检查，在「服务管理 → 启动方案」保存组合。下次直接预览并确认。
 
@@ -99,6 +99,14 @@
 遇到 `EADDRINUSE`，到「端口管理」搜索 `3001`，找到进程、工作目录和关联项目。若归属托管服务，直接查看这次运行的日志。返回时保留搜索和选中项。
 
 外部进程只有在身份和归属可核验且满足停止条件时才能请求停止，操作前还要输入 PID。未知归属只读。[观看端口排查](https://acorn2.github.io/devnook/#demo-ports)
+
+### 存储空间与临时目录清理
+
+打开「存储空间」或按 **⌘K** 搜索「存储 / 磁盘 / 清理」，盘点已登记项目内的 `.tmp`、`.deriveddata` 与 `.next/cache`。按项目分组折叠，默认隐藏小于 1 MB 的零碎项，并自动保护 `.tmp/handoffs`、`.tmp/goals`、`.tmp/toolchain`、Git 已追踪文件、符号链接及有运行中托管服务的项目。
+
+- 清理默认且仅支持「移入废纸篓」，执行前预览并复核路径、修改时间、文件数、体积、Git 与运行状态；完成后可直接打开废纸篓或查看跳过/失败明细。
+- 磁盘余量检查使用轻量 `statvfs`：低空间时在侧栏与菜单栏提示，严重告急时可选在 Dock 图标显示 `!`。全部阈值可在「设置 → 界面偏好 → 存储空间提醒」自行调整。
+- CLI 可用 `devnook disk scan --json` 只读检查当前余量与待清理项。
 
 ### 后台任务发现
 
@@ -210,6 +218,7 @@ pnpm build:cli
 ./target/debug/devnook project list
 ./target/debug/devnook service list
 ./target/debug/devnook ports
+./target/debug/devnook disk scan
 ./target/debug/devnook workspace list
 ```
 

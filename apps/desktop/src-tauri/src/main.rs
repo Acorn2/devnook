@@ -2,6 +2,7 @@
 
 use devnook_core::background_tasks::{self, Inventory, Source};
 use devnook_core::browser::{BrowserAddress, BrowserShortcut, BrowserTarget};
+use devnook_core::disk_usage::{self, CleanupPreview, CleanupResult, DiskReport, VolumeInfo};
 use devnook_core::external_service::{
     ExternalServiceConfiguration, ExternalServiceHandoffPreview, ExternalStopOutcome,
 };
@@ -46,6 +47,89 @@ async fn reveal_background_task(
     tauri::async_runtime::spawn_blocking(move || background_tasks::reveal(source, &file))
         .await
         .map_err(|_| "unavailable".to_owned())?
+}
+#[tauri::command]
+async fn scan_disk_usage(
+    window: tauri::WebviewWindow,
+    core: State<'_, Arc<Core>>,
+) -> Result<DiskReport, String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    run(core, |c| c.disk_usage_scan()).await
+}
+#[tauri::command]
+async fn check_disk_volume() -> Result<Option<VolumeInfo>, String> {
+    tauri::async_runtime::spawn_blocking(disk_usage::volume_info)
+        .await
+        .map_err(|_| "unavailable".to_owned())
+}
+#[tauri::command]
+fn open_trash(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    let home = std::env::var_os("HOME").ok_or("unavailable")?;
+    let trash = std::path::PathBuf::from(home).join(".Trash");
+    let status = std::process::Command::new("/usr/bin/open")
+        .arg(&trash)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("无法打开废纸篓".into())
+    }
+}
+#[tauri::command]
+fn set_dock_badge(window: tauri::WebviewWindow, label: Option<String>) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    let clean = label.and_then(|s| {
+        let t = s.trim().to_owned();
+        (!t.is_empty() && t.len() <= 4).then_some(t)
+    });
+    window.set_badge_label(clean).map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn prepare_disk_cleanup(
+    window: tauri::WebviewWindow,
+    core: State<'_, Arc<Core>>,
+    ids: Vec<String>,
+) -> Result<CleanupPreview, String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    run(core, move |c| c.prepare_disk_cleanup(ids)).await
+}
+#[tauri::command]
+async fn confirm_disk_cleanup(
+    window: tauri::WebviewWindow,
+    core: State<'_, Arc<Core>>,
+    token: String,
+) -> Result<CleanupResult, String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    run(core, move |c| c.confirm_disk_cleanup(&token)).await
+}
+#[tauri::command]
+async fn reveal_disk_item(
+    window: tauri::WebviewWindow,
+    project_path: String,
+    relative_path: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("unavailable".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        disk_usage::reveal_item(&project_path, &relative_path)
+    })
+    .await
+    .map_err(|_| "unavailable".to_owned())?
 }
 #[tauri::command]
 async fn list_projects(core: State<'_, Arc<Core>>) -> Result<Vec<Project>, String> {
@@ -577,6 +661,13 @@ fn main() {
             list_projects,
             list_background_tasks,
             reveal_background_task,
+            scan_disk_usage,
+            check_disk_volume,
+            open_trash,
+            set_dock_badge,
+            prepare_disk_cleanup,
+            confirm_disk_cleanup,
+            reveal_disk_item,
             get_settings,
             list_development_apps,
             inspect_development_app,

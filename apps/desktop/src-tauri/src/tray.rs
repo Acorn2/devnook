@@ -19,6 +19,7 @@ pub struct PanelHeight(Mutex<f64>);
 pub enum Destination {
     Services,
     Ports,
+    Disk,
     Managed {
         id: String,
         action: Option<ServiceAction>,

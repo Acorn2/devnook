@@ -1,5 +1,14 @@
 import { ProjectServices, useProjectDrafts } from './ProjectServices';
 import { BackgroundTasks } from './BackgroundTasks';
+import { DiskUsage } from './DiskUsage';
+import { DiskAlertSettings } from './DiskAlertSettings';
+import { useDiskPreferences, type DiskPreferencesController } from './DiskPreferences';
+import {
+  diskAlertLevel,
+  formatBytes,
+  type DiskReport,
+  type VolumeInfo,
+} from './DiskUsagePresentation';
 import { snapshotHealth, snapshotRefresh } from './SnapshotRefresh';
 import { t, dateLocale } from './i18n';
 import {
@@ -15,6 +24,7 @@ import {
 import {
   Activity,
   CalendarClock,
+  HardDrive,
   ArrowLeft,
   ChevronRight,
   CircleHelp,
@@ -129,7 +139,15 @@ import {
 } from './types';
 
 type Page =
-  'overview' | 'all' | 'favorites' | 'ports' | 'tasks' | 'services' | 'integrations' | 'settings';
+  | 'overview'
+  | 'all'
+  | 'favorites'
+  | 'ports'
+  | 'tasks'
+  | 'disk'
+  | 'services'
+  | 'integrations'
+  | 'settings';
 type PortStatus = 'ALL' | 'LISTENING' | 'NO_LISTENER';
 type PortSearchOptions = PortFilters & {
   scope: 'ALL' | 'MANAGED' | 'PROJECT' | 'SYSTEM';
@@ -141,6 +159,7 @@ const pageNames: Record<Page, string> = {
   favorites: '已收藏',
   ports: '端口管理',
   tasks: '后台任务',
+  disk: '存储空间',
   services: '服务管理',
   integrations: 'AI 集成',
   settings: '设置',
@@ -355,6 +374,11 @@ export default function App() {
       navigationHandled(mainNavigation.sequence);
       return;
     }
+    if (mainNavigation.destination.kind === 'disk') {
+      setPage('disk');
+      navigationHandled(mainNavigation.sequence);
+      return;
+    }
     setPage('services');
     setServicesView('services');
     setServiceProjectId('');
@@ -394,6 +418,38 @@ export default function App() {
   }, [globalShortcut.failure, globalShortcut.shortcut, notify]);
   const { appearance, changeAppearance, storageError } = useAppearance(report);
   const atmosphere = useAtmosphere(appearance);
+  const diskPrefs = useDiskPreferences();
+  const [diskVolume, setDiskVolume] = useState<VolumeInfo | null>(null);
+  const [diskReport, setDiskReport] = useState<DiskReport | null>(null);
+  useEffect(() => {
+    if (!native) return;
+    let cancelled = false;
+    const check = () => {
+      void call<VolumeInfo | null>('check_disk_volume', {})
+        .then((info) => {
+          if (!cancelled && info) setDiskVolume(info);
+        })
+        .catch(() => {});
+    };
+    check();
+    // Keep low-frequency statvfs polling active while hidden so the Dock badge stays fresh.
+    const intervalMs = windowVisible ? 5 * 60 * 1000 : 10 * 60 * 1000;
+    const timer = window.setInterval(check, intervalMs);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [windowVisible]);
+  const diskAlert = diskAlertLevel(
+    diskVolume ?? diskReport?.volume ?? null,
+    diskReport,
+    diskPrefs.value,
+  );
+  useEffect(() => {
+    if (!native) return;
+    const badge = diskPrefs.value.dockBadge && diskAlert === 'critical' ? '!' : null;
+    void call('set_dock_badge', { label: badge }).catch(() => {});
+  }, [diskAlert, diskPrefs.value.dockBadge]);
   useEffect(() => {
     if (!native) return;
     let cancelled = false;
@@ -897,9 +953,15 @@ export default function App() {
     { id: 'all' as const, icon: Folder, count: projects.length },
     { id: 'favorites' as const, icon: Star, count: favorites },
   ];
-  const isWorkbenchPage = ['overview', 'all', 'favorites', 'ports', 'tasks', 'services'].includes(
-    page,
-  );
+  const isWorkbenchPage = [
+    'overview',
+    'all',
+    'favorites',
+    'ports',
+    'tasks',
+    'disk',
+    'services',
+  ].includes(page);
   const projectTotal = page === 'favorites' ? favorites : projects.length;
   const emptyLibrary = coreReady && !projectTotal && !batchMode;
   const listeningTotal = projects.filter(
@@ -1265,6 +1327,38 @@ export default function App() {
             <CalendarClock size={18} />
             <span>{t('后台任务')}</span>
           </button>
+          <button
+            aria-current={page === 'disk' ? 'page' : undefined}
+            className={`nav-item disk-nav ${page === 'disk' ? 'selected' : ''}`}
+            disabled={batchBusy}
+            onClick={() => navigate('disk')}
+          >
+            <HardDrive size={18} />
+            <span>{t('存储空间')}</span>
+            {diskAlert === 'critical' ? (
+              <span
+                className="nav-alert-badge"
+                title={
+                  diskVolume
+                    ? t('空间告急 · 可用 {{0}}', [formatBytes(diskVolume.available_bytes)])
+                    : t('空间告急')
+                }
+              >
+                !
+              </span>
+            ) : diskAlert === 'low' ? (
+              <span
+                className="nav-alert-dot is-warning"
+                title={
+                  diskVolume
+                    ? t('空间偏紧 · 可用 {{0}}', [formatBytes(diskVolume.available_bytes)])
+                    : t('空间偏紧')
+                }
+              />
+            ) : diskAlert === 'stale' ? (
+              <span className="nav-alert-dot" title={t('存在闲置可清理目录')} />
+            ) : null}
+          </button>
           <div className="sidebar-divider" aria-hidden="true" />
           <button
             aria-current={page === 'integrations' ? 'page' : undefined}
@@ -1351,6 +1445,10 @@ export default function App() {
               openLink={(project, kind) => {
                 setTool(null);
                 void openProjectLink(project, kind);
+              }}
+              openDisk={() => {
+                setTool(null);
+                navigate('disk');
               }}
               scan={openScan}
               pins={currentGroup(shortcutGroups.value).pins}
@@ -1447,7 +1545,7 @@ export default function App() {
           ref={pageRef}
           className={
             isWorkbenchPage
-              ? `workbench-page ${page === 'overview' ? 'overview-page' : page === 'ports' ? 'ports-page' : page === 'tasks' ? 'tasks-page' : page === 'services' ? (servicesView === 'plans' ? 'plans-workbench' : 'services-workbench') : 'projects-page'}`
+              ? `workbench-page ${page === 'overview' ? 'overview-page' : page === 'ports' ? 'ports-page' : page === 'tasks' ? 'tasks-page' : page === 'disk' ? 'disk-page' : page === 'services' ? (servicesView === 'plans' ? 'plans-workbench' : 'services-workbench') : 'projects-page'}`
               : 'preferences-page'
           }
         >
@@ -1603,6 +1701,7 @@ export default function App() {
               engineStatus={connectionLabel}
               globalShortcut={globalShortcut}
               atmosphere={atmosphere}
+              diskPrefs={diskPrefs}
               appearance={appearance}
               changeAppearance={changeAppearance}
               appearanceStorageError={storageError}
@@ -1626,6 +1725,21 @@ export default function App() {
               openProject={openProjectServices}
               notify={notify}
               report={report}
+            />
+          ) : page === 'disk' ? (
+            <DiskUsage
+              visible={coreReady && windowVisible && !offline}
+              searchRef={searchRef}
+              openProject={openProjectServices}
+              notify={notify}
+              report={report}
+              prefs={diskPrefs.value}
+              cachedReport={diskReport}
+              volumeHint={diskVolume}
+              onReport={(next) => {
+                setDiskReport(next);
+                if (next.volume) setDiskVolume(next.volume);
+              }}
             />
           ) : page === 'integrations' ? (
             <AdvancedIntegrations
@@ -3512,6 +3626,7 @@ function SettingsPage({
   engineStatus,
   globalShortcut,
   atmosphere,
+  diskPrefs,
   appearance,
   changeAppearance,
   appearanceStorageError,
@@ -3527,6 +3642,7 @@ function SettingsPage({
   engineStatus: string;
   globalShortcut: ReturnType<typeof useGlobalShortcut>;
   atmosphere: AtmospherePreference;
+  diskPrefs: DiskPreferencesController;
   appearance: Appearance;
   changeAppearance: (appearance: Appearance) => void;
   appearanceStorageError: boolean;
@@ -3581,6 +3697,7 @@ function SettingsPage({
           storageError={appearanceStorageError}
         />
         <AtmosphereSettings preference={atmosphere} appearance={appearance} />
+        <DiskAlertSettings prefs={diskPrefs} />
       </div>
       <form
         id="development-settings"

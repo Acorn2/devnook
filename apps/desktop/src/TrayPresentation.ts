@@ -20,6 +20,7 @@ import type {
 export type MainDestination =
   | { kind: 'services' }
   | { kind: 'ports' }
+  | { kind: 'disk' }
   | { kind: 'managed'; id: string; action: 'start' | 'restart' | null }
   | { kind: 'external'; pid: number };
 export interface MainNavigation {

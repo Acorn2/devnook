@@ -4,6 +4,7 @@ import {
   ExternalLink,
   GitBranch,
   Globe,
+  HardDrive,
   Radio,
   ArrowLeft,
   CornerDownLeft,
@@ -31,6 +32,7 @@ type Extra = { key: string; name: string; context: string } & (
   | { kind: 'page'; project: Project; page: ProjectPage }
   | { kind: 'link'; project: Project; linkKind: ProjectLinkKind }
   | { kind: 'listener'; pid: number }
+  | { kind: 'disk' }
 );
 
 export default function Launcher({
@@ -42,6 +44,7 @@ export default function Launcher({
   inspect,
   openPage,
   openLink,
+  openDisk,
   scan,
   close,
   openProject,
@@ -55,6 +58,7 @@ export default function Launcher({
   inspect: (pid: number) => void;
   openPage: (project: Project, page: ProjectPage) => void;
   openLink: (project: Project, kind: ProjectLinkKind) => void;
+  openDisk: () => void;
   scan: () => void;
   close: () => void;
   openProject: (id: string) => void;
@@ -146,6 +150,16 @@ export default function Launcher({
         });
       }
     }
+    if (
+      search(['存储空间', '磁盘', '清理', '废纸篓', 'storage', 'disk', 'trash', 'cleanup', 'tmp'])
+    ) {
+      matches.push({
+        kind: 'disk',
+        key: 'page:disk',
+        name: t('存储空间'),
+        context: t('检查磁盘余量并清理项目临时目录'),
+      });
+    }
   }
   const index = cursor ? matches.findIndex((s) => s.key === cursor) : 0;
   const selected = matches[index];
@@ -167,6 +181,7 @@ export default function Launcher({
         s.kind === 'service' && s.project.id === project.id,
     );
   function choose(item: Shortcut | Extra) {
+    if (item.kind === 'disk') return openDisk();
     if (item.kind === 'page') return openPage(item.project, item.page);
     if (item.kind === 'link') return openLink(item.project, item.linkKind);
     if (item.kind === 'listener') return inspect(item.pid);
@@ -196,6 +211,7 @@ export default function Launcher({
           ? t('打开主页')
           : t('打开链接');
     if (item.kind === 'listener') return t('进程详情');
+    if (item.kind === 'disk') return t('打开');
     if (item.kind === 'plan') return t('打开方案');
     if (item.kind === 'project') {
       const items = related(item.project);
@@ -318,7 +334,9 @@ export default function Launcher({
                 ? { Icon: item.linkKind === 'REPO' ? GitBranch : ExternalLink, color: undefined }
                 : item.kind === 'listener'
                   ? { Icon: Radio, color: undefined }
-                  : shortcutArt(item, pin);
+                  : item.kind === 'disk'
+                    ? { Icon: HardDrive, color: undefined }
+                    : shortcutArt(item, pin);
           const context =
             item.kind === 'project'
               ? item.project.canonical_path
@@ -370,7 +388,9 @@ export default function Launcher({
                             : t('自定义链接')
                         : item.kind === 'listener'
                           ? t('外部')
-                          : t('启动方案')}
+                          : item.kind === 'disk'
+                            ? t('本机')
+                            : t('启动方案')}
                 </span>
               )}
               {i === index && <CornerDownLeft size={15} />}

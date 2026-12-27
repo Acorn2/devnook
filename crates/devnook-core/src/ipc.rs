@@ -64,6 +64,10 @@ pub struct CoreClient {
     boot: Mutex<()>,
     context: crate::access::RequestContext,
     pub(crate) browser_evidence: Mutex<crate::browser::BrowserEvidenceCache>,
+    pub(crate) disk_previews:
+        Mutex<std::collections::HashMap<String, crate::disk_usage::StoredPreview>>,
+    pub(crate) disk_last_items:
+        Mutex<std::collections::HashMap<String, crate::disk_usage::DiskItem>>,
 }
 impl CoreClient {
     pub fn new(directory: &Path, executable: PathBuf) -> Result<Self, String> {
@@ -99,6 +103,8 @@ impl CoreClient {
             boot: Mutex::new(()),
             context: Default::default(),
             browser_evidence: Mutex::new(Default::default()),
+            disk_previews: Mutex::new(Default::default()),
+            disk_last_items: Mutex::new(Default::default()),
         })
     }
     pub fn with_context(mut self, context: crate::access::RequestContext) -> Self {

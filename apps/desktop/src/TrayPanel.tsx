@@ -15,6 +15,7 @@ import {
   RotateCw,
   Search,
   SquareTerminal,
+  TriangleAlert,
   X,
 } from 'lucide-react';
 import { call, native } from './api';
@@ -38,6 +39,8 @@ import {
   type TrayScope,
 } from './TrayPresentation';
 import { highlightTextParts, serviceStateLabel } from './ServicePresentation';
+import { readStoredDiskPreferences } from './DiskPreferences';
+import { formatBytes, type VolumeInfo } from './DiskUsagePresentation';
 import { RunStateIcon } from './RunActivity';
 import { useWindowVisible } from './WindowVisibility';
 import type { BrowserAddress, BrowserShortcut, PortBinding, Project, ServiceView } from './types';
@@ -77,6 +80,23 @@ export default function TrayPanel() {
   const [error, setError] = useState('');
   const [portError, setPortError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [diskVolume, setDiskVolume] = useState<VolumeInfo | null>(null);
+  const [diskLowGb, setDiskLowGb] = useState(() => readStoredDiskPreferences().lowSpaceGb);
+  useEffect(() => {
+    if (!native || !visible) return;
+    let cancelled = false;
+    setDiskLowGb(readStoredDiskPreferences().lowSpaceGb);
+    void call<VolumeInfo | null>('check_disk_volume', {})
+      .then((info) => {
+        if (!cancelled) setDiskVolume(info);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [visible]);
+  const diskLow =
+    diskVolume !== null && diskVolume.available_bytes < diskLowGb * 1024 * 1024 * 1024;
   const [copiedKey, setCopiedKey] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [reload, setReload] = useState(0);
@@ -420,6 +440,17 @@ export default function TrayPanel() {
   return (
     <main className="tray-panel" data-visible={visible} aria-label={t('DevNook 快捷面板')}>
       <header className="tray-header" ref={header}>
+        {diskLow && diskVolume && (
+          <button
+            type="button"
+            className="tray-disk-banner"
+            onClick={() => void navigate({ kind: 'disk' })}
+          >
+            <TriangleAlert size={13} aria-hidden="true" />
+            <span>{t('磁盘偏紧：可用 {{0}}', [formatBytes(diskVolume.available_bytes)])}</span>
+            <strong>{t('前往清理')}</strong>
+          </button>
+        )}
         <div className="tray-brand">
           <img src="/devnook.svg" width={18} height={18} alt="" draggable={false} />
           <strong>DevNook</strong>

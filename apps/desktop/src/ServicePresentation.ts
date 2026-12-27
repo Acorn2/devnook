@@ -316,43 +316,16 @@ export function projectServiceDiscoveryPrompt({
   project,
   services,
 }: ProjectServiceDiscoveryPromptInput) {
-  const headerLines = [
-    `project: ${project.name} (${project.canonical_path})`,
-    `project_id: ${JSON.stringify(project.id)}`,
-  ];
-
-  const existingSection = services.length
-    ? [
-        t('DevNook 中已登记的服务（请保留，不要重复创建）：'),
-        ...services.map((svc) => {
-          const relDir = relativeServiceDirectory(svc.working_directory, project);
-          const ports = svc.expected_ports.length
-            ? `, ports: ${svc.expected_ports.join(', ')}`
-            : '';
-          return `- ${svc.name} (service_id: ${JSON.stringify(svc.id)}, cwd: ${relDir}, command: ${serviceCommandSummary(svc)}${ports})`;
-        }),
-      ].join('\n')
-    : t('DevNook 中当前尚未登记任何服务。');
-
-  const instructions = [
-    t(
-      '请先只读盘点当前项目的所有本地前后端服务与独立 HTML 页面（可检查 package.json、pyproject.toml、.venv、Makefile、README、AGENTS.md、前端代理配置等）；不要读取 .env，不要执行项目代码或自动启动服务。',
-    ),
-    t(
-      '重点补全自动扫描遗漏的服务（例如子目录中的 Python/Go/Java 后端模块或自定义启动脚本），已有服务若配置正确请保持不变，避免创建重复条目；如果前后端需要联动启动，也可顺带建议一个启动方案。',
-    ),
-    t(
-      '用 --inspect 核对现有配置和启动建议，用 --dry-run 检查差异，再用 --apply --plan-id 直接保存已核实的补漏项并回读。',
-    ),
-    t('补齐空白的代码仓库和成品主页。核实本地证据，有把握才保存，保留用户已有设置。'),
-  ].join('\n');
-
-  return [
-    t('用 devnook-register 补全这个 DevNook 项目的本地服务配置：'),
-    headerLines.join('\n'),
-    existingSection,
-    instructions,
-  ].join('\n\n');
+  if (services.length) {
+    return t(
+      '用 devnook-register 补全项目 {{0}}（{{1}}）遗漏的本地服务、页面和空白链接，保留已有 {{2}} 个服务配置。直接保存，不执行项目命令、不启停服务。',
+      [project.name, project.canonical_path, services.length],
+    );
+  }
+  return t(
+    '用 devnook-register 接入项目 {{0}}（{{1}}）的本地服务、启动方案、页面和空白链接。直接保存，不执行项目命令、不启停服务。',
+    [project.name, project.canonical_path],
+  );
 }
 
 export function relativeServiceDirectory(directory: string, project?: ProjectIdentity) {

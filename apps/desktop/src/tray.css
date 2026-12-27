@@ -680,3 +680,26 @@ main.tray-panel {
   font-size: 11px;
   color: var(--dim);
 }
+.tray-disk-banner {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--warning);
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+.tray-disk-banner:hover {
+  background: var(--panel-hover);
+}
+.tray-disk-banner strong {
+  margin-left: auto;
+  color: var(--text);
+  font-weight: 560;
+}

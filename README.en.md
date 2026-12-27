@@ -11,7 +11,7 @@
 
 When you return to a project, open its repository, live site or deployment dashboard from the project library. Check the menu bar for running services, or use Quick Launch from any app to find a project by name or port.
 
-**Download v0.1.14 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.14/DevNook_0.1.14_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.14)
+**Download v0.1.15 for macOS 12+** · [Apple Silicon](https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_aarch64.dmg) · [Intel Mac](https://github.com/Acorn2/devnook/releases/download/v0.1.15/DevNook_0.1.15_x64.dmg) · [Release notes and checksums](https://github.com/Acorn2/devnook/releases/tag/v0.1.15)
 
 [![Simulated startup of PostgreSQL, Meridian API and Storefront, with ports and logs appearing as each becomes ready](site/assets/launchpad-en.gif)](https://acorn2.github.io/devnook/en/#try)
 
@@ -21,11 +21,11 @@ When you return to a project, open its repository, live site or deployment dashb
 
 Return to a project after two weeks and you may need to find the folder, look up the backend command and figure out who’s using port 3001. DevNook keeps those answers with the project. Write code in your preferred editor and use one place to start services, inspect logs and stop a run.
 
-**New in v0.1.14** · Sort projects by recent use and open repositories, product homepages and custom links from project cards or Quick Launch. An AI assistant can save verified service settings and fill missing project URLs. [v0.1.14 release notes](docs/releases/v0.1.14.md)
+**New in v0.1.15** · Added the **Storage** page and read-only `devnook disk scan` CLI to inspect `.tmp`, `.deriveddata`, and `.next/cache` across registered projects, grouped by project with Trash-only cleanup, automatic protection for handoffs/goals/toolchain, git-tracked files and running projects, plus configurable sidebar, menu-bar, and critical Dock badge alerts. Simplified AI registration prompts to three core tabs and concise natural-language instructions. [v0.1.15 release notes](docs/releases/v0.1.15.md)
 
 ### Your first session
 
-1. Verify the DMG against `SHA256SUMS` for Apple Silicon or `SHA256SUMS-x86_64` for Intel. Drag DevNook into Applications. Both downloads use ad-hoc signing and lack Developer ID signing and Apple notarization. macOS may block the first launch. [Verification guide](docs/releases/v0.1.14.md)
+1. Verify the DMG against `SHA256SUMS` for Apple Silicon or `SHA256SUMS-x86_64` for Intel. Drag DevNook into Applications. Both downloads use ad-hoc signing and lack Developer ID signing and Apple notarization. macOS may block the first launch. [Verification guide](docs/releases/v0.1.15.md)
 2. Scan a code directory and review the candidates. Import one project you already work on. Open its services, check the suggested command, working directory and expected port, then save.
 3. Confirm startup and check the actual listener and logs. For a multi-service project, set dependencies and readiness checks, then save a plan under **Services**. Next time, review the plan and confirm once.
 
@@ -99,6 +99,14 @@ Filter by status and copy listener addresses. The panel stays available after cl
 Hit `EADDRINUSE`? Search for `3001` in Ports. Check the process, working directory and linked project. For a managed service, jump to that run’s logs and return with the same search and selection.
 
 Stopping an eligible external process requires identity checks and PID confirmation. Unknown ownership stays read-only. [Watch the port investigation](https://acorn2.github.io/devnook/en/#demo-ports)
+
+### Storage and temporary folder cleanup
+
+Open **Storage** or press **⌘K** and search for `storage` or `disk` to inspect `.tmp`, `.deriveddata`, and `.next/cache` across registered projects. Results are grouped by project with items under 1 MB hidden by default, automatically protecting `.tmp/handoffs`, `.tmp/goals`, `.tmp/toolchain`, git-tracked files, symlinks, and running projects.
+
+- Cleanup moves items to macOS Trash only, rechecking paths, modification times, file counts, sizes, git status, and active services before moving, with quick **Open Trash** access and skipped/failed details.
+- Lightweight `statvfs` checks alert in the sidebar and menu bar on low space and optionally display a `!` Dock badge below the critical threshold. Thresholds live under **Settings → Storage alerts**.
+- The CLI provides read-only `devnook disk scan --json`.
 
 ### Background tasks
 
@@ -210,6 +218,7 @@ pnpm build:cli
 ./target/debug/devnook project list
 ./target/debug/devnook service list
 ./target/debug/devnook ports
+./target/debug/devnook disk scan
 ./target/debug/devnook workspace list
 ```
 

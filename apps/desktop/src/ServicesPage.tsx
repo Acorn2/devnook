@@ -1294,7 +1294,7 @@ export default function ServicesPage({
           {project && servicesLoaded && (
             <div className="service-ai-discover-card">
               <p className="service-ai-discover-hint">
-                {t('自动扫描有遗漏？让项目中的 AI 助手按目录与文档补全前后端服务配置。')}
+                {t('让 AI 助手补全遗漏的服务、页面或项目链接。')}
               </p>
               <div className="service-ai-discover-actions">
                 <button
@@ -1310,7 +1310,7 @@ export default function ServicesPage({
                   className="text-button service-ai-discover-link"
                   onClick={openIntegrations}
                 >
-                  {t('未安装 Skill？')}
+                  {t('管理 Skill')}
                 </button>
               </div>
             </div>
@@ -1640,7 +1640,7 @@ export default function ServicesPage({
                             className="text-button service-warning-subtle-link"
                             onClick={openIntegrations}
                           >
-                            {t('未安装 Skill？')}
+                            {t('管理 Skill')}
                           </button>
                         </div>
                       )}

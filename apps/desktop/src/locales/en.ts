@@ -174,21 +174,6 @@ export const english: Record<string, string> = {
     'This only prepares a prompt. Once you send it, your AI assistant will read project files in the selected folder.',
   '选择包含多个项目的目录。助手会核实并登记可保存的项目和服务。':
     'Choose a folder of projects. The assistant will verify and register eligible projects and services.',
-  首次接入: 'Add project',
-  '用 devnook-register 接入当前项目，核实启动命令、工作目录和端口，整理本地服务、启动方案与页面。':
-    'Use devnook-register to add this project. Check launch commands, working directories, and ports. Identify services, launch plans, and pages.',
-  补全服务: 'Find missing services',
-  '用 devnook-register 对照当前项目和已有配置，只补充漏掉的本地服务，保留所有已有条目。':
-    'Use devnook-register to compare this project with saved configurations. Only add missing local services. Keep all existing entries.',
-  修复启动: 'Fix startup',
-  '用 devnook-register 排查当前项目无法启动的服务。核实目标，按已有 ID 只修正错误字段，不新建服务。':
-    'Use devnook-register to investigate a service that fails to start. Identify the target and patch only incorrect fields using its existing ID. Do not create a service.',
-  同步配置: 'Sync configurations',
-  '用 devnook-register 核对当前项目与已保存的配置，补全遗漏并修正有依据的错误。失效项只提示，不删除。':
-    'Use devnook-register to check this project against its saved configuration. Add missing services and correct fields with clear evidence. Report stale entries without deleting them.',
-  '先只读核实并预检差异，再用 --apply --plan-id 直接保存有依据的变更并回读。报告跳过与失败项。不要执行项目命令或启停服务。':
-    'Verify the project read-only and check the preview, then save verified changes directly with --apply --plan-id and verify the result. Report skipped and failed items. Do not run project commands or start or stop services.',
-  '本次调用 Skill 脚本请使用 {{0}}。': 'Pass {{0}} when calling the Skill script.',
   回读核验: 'Verification',
   保留: 'Keep',
   项目目录: 'Project folder',
@@ -1853,7 +1838,6 @@ export const english: Record<string, string> = {
     'Diagnostic prompt copied. Paste it into your project AI assistant.',
   '正在提取日志…': 'Collecting logs…',
   '复制给 AI 排查命令': 'Copy for AI to fix command',
-  '未安装 Skill？': 'Skill not installed?',
   '请在旧版中正常停止托管服务并退出旧应用。等本地引擎正常退出后，点击“重新连接”。项目和服务配置会保留。':
     'Gracefully stop managed services in the old app and quit it. Once the local engine exits normally, choose Reconnect. Project and service configurations are retained.',
   '用 Agent Skill 让 AI 助手一键盘点登记项目和服务配置。':
@@ -1942,4 +1926,132 @@ export const english: Record<string, string> = {
   同一项目的自定义链接名称不能重复: 'Each custom link needs a unique name within the project.',
   '链接记录已变更，请重新打开项目编辑窗口': 'Links changed. Reopen the project editor.',
   '自定义链接不存在，请刷新项目列表': 'Custom link not found. Refresh the project list.',
+  存储空间: 'Storage',
+  可清理: 'Cleanable',
+  闲置: 'Idle',
+  '闲置 {{0}} 天以上': 'Idle {{0}}+ days',
+  已保护: 'Protected',
+  临时目录: 'Temp dir',
+  'Xcode 缓存': 'Xcode cache',
+  'Next.js 缓存': 'Next.js cache',
+  '交接/清单': 'Handoff / Goal / Toolchain',
+  可移入废纸篓: 'Trashable',
+  服务运行中: 'Service running',
+  'Git 已追踪': 'Git tracked',
+  今天: 'Today',
+  '{{0}} 天前': '{{0}}d ago',
+  本机磁盘空间: 'Local disk',
+  空间偏紧: 'Low space',
+  读取不可用: 'Unavailable',
+  '可用 {{0}}': '{{0}} available',
+  '已用 {{0}} / {{1}}': '{{0}} used / {{1}}',
+  '无法读取系统磁盘余量。': 'Unable to read volume capacity.',
+  '正在读取…': 'Reading…',
+  '正在读取系统磁盘余量…': 'Reading volume capacity…',
+  '预计可清理（逻辑体积）': 'Estimated cleanable (logical)',
+  '{{0}} 个项目 · {{1}} 项保护中': '{{0}} projects · {{1}} protected',
+  仅扫描已登记项目: 'Registered projects only',
+  '部分超大目录达到统计上限，显示为估算值。':
+    'Some large directories hit the entry budget and show estimated sizes.',
+  '无法核验运行中服务状态，清理前会重新校验。':
+    'Running service state is unavailable; cleanup will recheck before trashing.',
+  '已移入废纸篓 {{0}} 项（跳过 {{1}}，失败 {{2}}），逻辑体积 {{3}}。':
+    'Moved {{0}} items to Trash (skipped {{1}}, failed {{2}}), logical size {{3}}.',
+  '实际可用变化 +{{0}}（清空废纸篓后释放）。':
+    'Available delta +{{0}} (freed after emptying Trash).',
+  '清空废纸篓后释放物理空间。': 'Empty Trash to reclaim physical space.',
+  搜索项目或临时目录: 'Search projects or temp dirs',
+  '上次扫描 {{0}}': 'Scanned {{0}}',
+  '扫描中…': 'Scanning…',
+  筛选可清理项: 'Filter cleanable items',
+  '勾选 {{0}} 天以上闲置': 'Select idle {{0}}+ days',
+  '移入废纸篓 ({{0}} · {{1}})': 'Move to Trash ({{0}} · {{1}})',
+  移入废纸篓: 'Move to Trash',
+  '默认只移入废纸篓，不会永久删除；自动跳过 .tmp/handoffs、.tmp/goals、.tmp/toolchain、Git 已追踪文件及运行中项目。实际释放以系统可用空间变化为准。':
+    'Moves items to Trash only, never deletes permanently. Automatically protects .tmp/handoffs, .tmp/goals, .tmp/toolchain, git-tracked files, and running projects. Actual reclaimed space follows OS free space changes.',
+  全选当前可清理项: 'Select all visible cleanable items',
+  项目与目录: 'Project & path',
+  '分类 / 状态': 'Type / status',
+  最后修改: 'Last modified',
+  逻辑体积: 'Logical size',
+  无法扫描磁盘空间: 'Could not scan disk usage',
+  '正在扫描已登记项目…': 'Scanning registered projects…',
+  '只读检查 .tmp、.deriveddata 与 .next/cache，不跟随符号链接。':
+    'Inspecting .tmp, .deriveddata and .next/cache read-only without following symlinks.',
+  没有匹配的目录: 'No matching directories',
+  未发现可清理的临时目录: 'No temporary directories found',
+  '试试其他关键词或切换筛选标签。': 'Try another keyword or filter.',
+  '已登记项目内暂未发现 .tmp、.deriveddata 或 .next/cache。':
+    'No .tmp, .deriveddata or .next/cache folders found in registered projects.',
+  '项目 {{0}}': 'Project {{0}}',
+  '{{0}} 个文件': '{{0}} files',
+  确认移入废纸篓: 'Confirm move to Trash',
+  '以下 {{0}} 个目录（逻辑体积 {{1}}）将被移入 macOS 废纸篓，不会永久删除。':
+    'The following {{0}} directories ({{1}} logical) will be moved to macOS Trash instead of permanent deletion.',
+  '不会永久删除，可在废纸篓中恢复': 'Can be restored from Trash',
+  '共 {{0}} 个目录': '{{0}} directories',
+  '执行时会再次校验路径、修改时间、Git 状态与运行中服务；变动项会自动跳过。':
+    'Paths, modification times, git status, and running services are rechecked before moving. Changed items are skipped.',
+  '正在移入废纸篓…': 'Moving to Trash…',
+  '已将 {{0}} 项移入废纸篓': 'Moved {{0}} items to Trash',
+  空间告急: 'Critical space',
+  '空间告急 · 可用 {{0}}': 'Critical space · {{0}} available',
+  '空间偏紧 · 可用 {{0}}': 'Low space · {{0}} available',
+  存在闲置可清理目录: 'Idle cleanable directories found',
+  '磁盘偏紧：可用 {{0}}': 'Low disk space: {{0}} available',
+  前往清理: 'Clean up',
+  存储空间提醒: 'Storage alerts',
+  '仅影响提醒与筛选阈值；磁盘余量检查几乎无 IO，闲置提醒在至少扫描一次存储空间后生效。':
+    'Affects alert and filter thresholds only. Volume checks have minimal IO; idle hints activate after at least one storage scan.',
+  恢复默认: 'Reset defaults',
+  闲置提醒天数: 'Idle threshold (days)',
+  '目录超过该天数未修改时归为闲置（1–90 天）。':
+    'Directories untouched for this many days are treated as idle (1–90).',
+  天: 'days',
+  常规最小提醒体积: 'Minimum alert size',
+  '闲置可清理项合计达到该值时在侧栏提示（100–20480 MB）。':
+    'Show a sidebar hint when idle cleanable items reach this size (100–20480 MB).',
+  低空间提示阈值: 'Low space threshold',
+  '可用空间低于此值时在侧栏与菜单栏提示（10–300 GB）。':
+    'Alert in sidebar and menu bar when free space falls below this value (10–300 GB).',
+  严重告急阈值: 'Critical space threshold',
+  '低于此值视为急症（5–100 GB，不超过低空间阈值）。':
+    'Treat as critical below this value (5–100 GB, at most low space threshold).',
+  'Dock 图标角标': 'Dock badge',
+  '仅在跌破严重告急阈值时显示「!」，避免日常打扰。':
+    'Show "!" on the Dock icon only below the critical threshold.',
+  已开启: 'Enabled',
+  已关闭: 'Disabled',
+  '本机偏好存储不可用，当前设置仅在本次运行期间有效。':
+    'Local preference storage is unavailable; changes apply for this session only.',
+  打开废纸篓: 'Open Trash',
+  '查看跳过或失败明细（{{0}}）': 'View skipped or failed items ({{0}})',
+  已跳过: 'Skipped',
+  检查磁盘余量并清理项目临时目录: 'Check free space and clean project temp folders',
+  本机: 'Local',
+  当前项目: 'Current project',
+  '用 devnook-register 核对并同步当前项目的本地服务、启动方案、快捷页面及空白的仓库/主页链接。直接保存有依据的变更，不执行项目命令、不启停服务。':
+    'Use devnook-register to verify and sync local services, launch plans, shortcut pages, and blank repo/homepage links for the current project. Save verified changes directly; do not run project commands or start/stop services.',
+  '用 devnook-register 批量接入 {{0}} 下的项目，只补缺失项并保留已有配置。直接保存，不执行项目命令、不启停服务。':
+    'Use devnook-register to batch-register projects under {{0}}, adding missing entries while preserving existing config. Save directly; do not run project commands or start/stop services.',
+  '用 devnook-register 仅同步以下已登记项目（不扫描父目录）：{{0}}。直接保存有依据的变更，不执行项目命令、不启停服务。':
+    'Use devnook-register to sync only these registered projects (do not scan parents): {{0}}. Save verified changes directly; do not run project commands or start/stop services.',
+  '使用 {{0}}。': 'Use {{0}}.',
+  '用 devnook-register 补全项目 {{0}}（{{1}}）遗漏的本地服务、页面和空白链接，保留已有 {{2}} 个服务配置。直接保存，不执行项目命令、不启停服务。':
+    'Use devnook-register to fill missing local services, pages, and blank links for {{0}} ({{1}}), keeping all {{2}} existing services. Save directly; do not run project commands or start/stop services.',
+  '用 devnook-register 接入项目 {{0}}（{{1}}）的本地服务、启动方案、页面和空白链接。直接保存，不执行项目命令、不启停服务。':
+    'Use devnook-register to register local services, launch plans, pages, and blank links for {{0}} ({{1}}). Save directly; do not run project commands or start/stop services.',
+  '让 AI 助手补全遗漏的服务、页面或项目链接。':
+    'Let your AI assistant fill missing services, pages, or links.',
+  '管理 Skill': 'Manage Skill',
+  '隐藏小于 1 MB 项（{{0}}）': 'Hide < 1 MB ({{0}})',
+  '隐藏小于 1 MB 项': 'Hide < 1 MB',
+  '准备预览…': 'Preparing…',
+  '项目与目录（{{0}} 个项目）': 'Projects & paths ({{0}} projects)',
+  '当前仅隐藏了小于 1 MB 的零碎项，可取消勾选查看。':
+    'Items under 1 MB are hidden. Uncheck the filter to inspect them.',
+  '{{0}} 项': '{{0}} items',
+  '已选 {{0}}': '{{0}} selected',
+  可展开勾选: 'Expand to select',
+  全部受保护: 'All protected',
 };

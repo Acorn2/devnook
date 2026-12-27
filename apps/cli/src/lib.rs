@@ -58,7 +58,16 @@ enum Commands {
         #[command(subcommand)]
         command: AgentCommand,
     },
+    Disk {
+        #[command(subcommand)]
+        command: DiskCommand,
+    },
     Status,
+}
+#[derive(Subcommand)]
+enum DiskCommand {
+    /// 只读盘点本机磁盘余量与已登记项目的可清理临时目录。
+    Scan,
 }
 #[derive(Subcommand)]
 enum RegistrationCommand {
@@ -378,6 +387,11 @@ fn run(cli: Cli) -> Result<(), String> {
             }
         },
         Commands::Status => client.invoke("ping", json!({}))?,
+        Commands::Disk { command } => match command {
+            DiskCommand::Scan => {
+                serde_json::to_value(client.disk_usage_scan()?).map_err(|e| e.to_string())?
+            }
+        },
         Commands::Project { command } => match command {
             ProjectCommand::Inspect { path } => {
                 let path = std::env::current_dir()
@@ -660,6 +674,7 @@ pub fn is_cli_invocation(args: &[OsString]) -> bool {
             | "workspace"
             | "ports"
             | "agent"
+            | "disk"
             | "status"
             | "--data-dir"
             | "--json"
@@ -728,6 +743,7 @@ mod tests {
             "workspace",
             "ports",
             "agent",
+            "disk",
             "status",
             "--data-dir",
             "--data-dir=/tmp/x",

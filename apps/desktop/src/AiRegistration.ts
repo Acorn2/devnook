@@ -26,54 +26,27 @@ export function installAction(item: SkillStatus) {
 
 export const scenarios = [
   [
-    '首次接入',
-    '用 devnook-register 接入当前项目，核实启动命令、工作目录和端口，整理本地服务、启动方案与页面。',
-  ],
-  [
-    '补全服务',
-    '用 devnook-register 对照当前项目和已有配置，只补充漏掉的本地服务，保留所有已有条目。',
-  ],
-  [
-    '修复启动',
-    '用 devnook-register 排查当前项目无法启动的服务。核实目标，按已有 ID 只修正错误字段，不新建服务。',
-  ],
-  [
-    '同步配置',
-    '用 devnook-register 核对当前项目与已保存的配置，补全遗漏并修正有依据的错误。失效项只提示，不删除。',
+    '当前项目',
+    '用 devnook-register 核对并同步当前项目的本地服务、启动方案、快捷页面及空白的仓库/主页链接。直接保存有依据的变更，不执行项目命令、不启停服务。',
   ],
   [
     '批量接入',
-    '用 devnook-register 批量接入 {{0}} 下的项目。只读扫描，分组核实服务的启动命令、工作目录和端口。只新增项目和缺失的服务，保留已有配置。',
+    '用 devnook-register 批量接入 {{0}} 下的项目，只补缺失项并保留已有配置。直接保存，不执行项目命令、不启停服务。',
   ],
   [
     '多项目同步',
-    '用 devnook-register 仅同步这些已登记项目 {{0}}。用 --inspect-projects - 逐个盘点，不扫描父目录。核实启动命令、工作目录和端口，补充遗漏服务，已有服务按 ID 和版本仅修正错误字段。',
+    '用 devnook-register 仅同步以下已登记项目（不扫描父目录）：{{0}}。直接保存有依据的变更，不执行项目命令、不启停服务。',
   ],
 ] as const;
 export function scenarioPrompt(index: number, cli: string, root = '', paths: string[] = []) {
-  const sync = scenarios[index][0] === '多项目同步';
+  const scenario = scenarios[index];
+  if (!scenario) return '';
+  const sync = scenario[0] === '多项目同步';
   if (sync && !paths.length) return '';
-  const batch = scenarios[index][0] === '批量接入';
+  const batch = scenario[0] === '批量接入';
   if (batch && !root) return '';
-  const text = t(scenarios[index][1], [JSON.stringify(sync ? paths : root)]);
-  return [
-    text,
-    sync
-      ? t(
-          '保留个人偏好。用 --sync - --dry-run 核对差异，再用 --apply --batch-id 保存本次核实的变更。请直接保存并回读，报告跳过与失败项。不要执行项目命令或启停服务。',
-        )
-      : batch
-        ? t(
-            '用 --batch - --dry-run 核对批次，再用 --apply --batch-id 保存本次核实的新增项并回读。报告保留、跳过与失败项。不要执行项目命令或启停服务。',
-          )
-        : t(
-            '先只读核实并预检差异，再用 --apply --plan-id 直接保存有依据的变更并回读。报告跳过与失败项。不要执行项目命令或启停服务。',
-          ),
-    cli ? t('本次调用 Skill 脚本请使用 {{0}}。', ['--cli ' + JSON.stringify(cli)]) : '',
-    index !== 2
-      ? t('补齐空白的代码仓库和成品主页。核实本地证据，有把握才保存，保留用户已有设置。')
-      : '',
-  ]
+  const text = t(scenario[1], [JSON.stringify(sync ? paths : root)]);
+  return [text, cli ? t('使用 {{0}}。', ['--cli ' + JSON.stringify(cli)]) : '']
     .filter(Boolean)
     .join('\n');
 }

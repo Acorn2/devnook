@@ -2114,8 +2114,108 @@ Phase 0–2 历史记录保留。当前范围与使用方法见 [PHASE-3.md](PHA
 - [发行源码 CI](https://github.com/Acorn2/devnook/actions/runs/49070901741) 通过。正式标签 `v0.1.13` 对应 `8904c24`。两个 DMG 及两份校验文件均经匿名回下载，与本地文件逐字节一致，两份 SHA-256 校验通过。官网与中英文 README 已切换至正式版链接。
 - 公开状态下官网构建、10 项发布测试、160 个站内链接及资源检查通过。中英文 README 各检查 58 个链接。Chrome 与 WebKit 各以两种语言、13 个宽度检查本地构建的下载面板布局，验证双架构链接与校验值、无脚本下载、场景切换与跨语言定位。复制测试使用隔离替身。
 
+## 产品缘起与功能总览（2026-12-15）
+
+- 新增[开发缘起与功能](PRODUCT-OVERVIEW.md)，结合早期缘起记录和 v0.1.13 发行资料，记录多项目管理、快速打开、服务启动与端口冲突处理的完整流程，并补充菜单栏、现场恢复、AI 接入和后台任务的实现范围。
+- 核对 v0.1.13 与工作区版本及两种架构的公开发行记录一致。通过文件读取和官网模板渲染，检查 10 处本地文档引用、6 个演示锚点及 1 个对应版本的发行链接。文档空白检查通过。
+- 润色[知乎介绍稿](ZHIHU-INTRODUCTION.md)。核对 6 处外链目标与原稿一致、4 张本地配图存在。正文保护脚本在提取实际链接后仍标记“一个”次数减少，逐段复核确认项目与端口双向查找、启动方案及操作限制均保留。
+
+## 知乎介绍稿配图更新（2026-12-15）
+
+- 核对公开官网与本地构建首页一致，使用 v0.1.13 前端和隔离演示数据重拍中文版端口管理、项目卡片、启动方案回滚及菜单栏面板。TypeScript 检查与前端构建通过，逐张查看截图并核对文章的 4 个图片引用。
+
+## 项目仓库与成品主页（2026-12-22）
+
+- 新增项目外部链接与按字段保留的手动选择。重复导入更新已识别地址，保护手填和清空。支持扫描根内有反向关联的 Git Worktree。拒绝符号链接、非网页协议、凭据及常见敏感参数。旧 v10 后台不支持链接写入时明确报错，MCP 不返回项目链接。
+- Rust 工作区检查和格式检查通过。首次沙箱运行 5 个 CLI 用例在隔离 Core 启动时超时，改在沙箱外使用临时目录复测。修正新增测试夹具的开发应用标识后，最终 cargo test --offline --workspace -- --test-threads=2 通过 168 项、忽略 5 项、失败 0 项。覆盖真实隔离 UDS 读写、模拟旧后台、MCP 隔离、重导入、清空、敏感参数及路径边界。
+- TypeScript、Vite 构建和变更文件 Prettier 检查通过，前端测试 117 项通过。Vite 保留主包大于 500 kB 的警告。
+- 使用本地构建、隔离演示数据及 Tauri 调用替身，在 WebKit 和 Chromium 检查中文、英文、浅色、暗色、760 / 800 / 1024 / 1280 / 1440 像素及卡片、紧凑、表格三种视图。修正操作列越界后复测 120 种组合，通过按钮边界检查。查看关键截图并测试复制、检测期间禁用保存、逐项替换、旧后台报错保留草稿、搜索仓库与回车打开主页。未启动原生 GUI 或实际访问外部网站。
+
+## 最近使用排序与自定义项目链接（2026-12-22）
+
+- 项目列表增加按最近使用排序，保留旧排序选择。记录开发应用、终端、项目页面、外部链接的成功打开和托管实例首次 READY。列表在进入、切换排序和显式刷新时更新顺序。
+- 编辑项目可增删改自定义链接，在项目菜单与 ⌘K 中按名称打开。Core 检查链接归属、重复名称和 URL，MCP 不返回链接或时间。沿用 SQLite 项目 JSON，未改动表结构。
+- cargo check --offline --workspace --tests、cargo fmt --all -- --check、变更前端文件 Prettier 检查及 git diff --check 通过。cargo test --offline --workspace -- --test-threads=2 通过 169 项，忽略 5 个夹具，失败 0 项。覆盖临时项目库、真实隔离 UDS、服务启动与重启、资料修改及重导入。TypeScript 和 Vite 构建通过，主包体积警告仍存在。前端 120 项通过。
+- WebKit 和 Chromium 使用本地构建、演示项目与 Tauri 替身复测中文和英文、浅色和暗色、760 / 800 / 1024 / 1200 / 1280 / 1440 像素、卡片 / 紧凑 / 表格共 144 种组合。修复窄卡片换行、英文操作行拥挤和新增时延迟聚焦后，按钮同排与横向边界检查通过。核对截图和交互，覆盖排序与偏好重载、浏览中不跳行、重新进入刷新、菜单管理定位、增删改、保存失败保留草稿及 ⌘K 搜索回车。未启动真实桌面 GUI，未实际打开外站。
+
+## AI 接入直接保存配置（2026-12-22）
+
+- devnook-register 2.5.0 与桌面生成的接入、补漏、修复、批量和指定项目同步指令改为由助手核实、预检、保存并回读。证据不足或受阻的条目留下结果说明。明确指定只预览或桌面审阅的任务沿用可选预览路径。配置保存与服务启动仍是独立操作。
+- 指定项目同步新增本机 CLI 预检入口，复用逐项写入、目录身份和版本复核及一次性批次编号。隔离真实 CLI 和 Core 的 Skill 测试 13 项通过，核对多个服务复用原 ID、过期差异跳过、剩余有效项继续保存、无可写项不生成编号及保存后没有服务运行。
+- Rust 工作区测试 169 项通过，5 项夹具忽略。Rust 工作区检查、TypeScript、Vite 构建、前端 120 项测试和格式检查通过。WebKit 与 Chromium 使用演示数据核对中英文的单项目、目录批量和指定项目同步指令，实际点击复制并检查文本。原生应用和用户已安装的 Skill 不在本次更新范围内。
+
+### AI 接入本机安装与实测（2026-12-22）
+
+- 以当前工作区构建 Apple Silicon Release，沿用应用版本 0.1.13。将本地签名的应用并行安装到 `~/Applications/DevNook Local.app`。旧 GUI、旧 Core 和 7 个 runner 在安装前后的进程标识一致。Codex 和通用 Skill 目录的现有链接均指向仓库中的 devnook-register 2.5.0。
+- 本机 DMG 输出至 `target/local-install/release/bundle/dmg/DevNook_0.1.13_aarch64.dmg`。文件为 6,330,838 字节。SHA-256 为 `f416ddf73547dde445c169140c4ab3011f6c886060ebb50a7b87d9cb9bb2dcc5`。镜像校验、只读挂载、Applications 链接、应用严格签名和已安装二进制比对均通过。原发行目录的 ARM 镜像校验仍通过。
+- 使用已安装应用内置的 CLI、Codex 所链接的 Skill 和临时项目库做端到端验收。首次登记保存了 `npm run dev` 和端口 43137。修改测试项目声明后，指定项目同步返回 `complete`，同一服务 ID 的命令更新为 `npm run dev:local`，回读仅一条服务。待确认列表和桌面批次均为空，服务运行数为零。验收结束后正常退出隔离 Core。原安装继续连接原 Core。
+
+### AI 接入补齐代码仓库和成品主页（2026-12-22）
+
+- devnook-register 2.5.1 纳入代码仓库与成品主页。单项目、目录批量及指定项目同步走既有预检、保存与回读。Core 可从 Git 远端和本地清单识别，助手可补充有证据的项目地址。保存只填空白字段，保留已设置和主动清空的链接。地址变更也可独立保存。仍只支持 HTTP(S)，并排除环回主页、仓库重复主页和常见凭据。
+- 使用隔离 Core 与真实 CLI 验证首次接入、指定同步新增服务与链接、目录批量仅补链接、手动清空保留、预检后远端变化拒绝写入以及服务保持未启动。Skill 测试 14 项通过，Rust 工作区测试 169 项通过、5 项夹具忽略。TypeScript、Vite、前端 120 项测试和格式检查通过。
+- WebKit 与 Chromium 分别核对中英文 AI 指令及两个已保存地址的编辑页回显，使用本地前端构建和演示数据。没有改写真实项目库或更换当前应用和 Core。
+
+### 项目链接本机安装与实测（2026-12-22）
+
+- 重新构建 Apple Silicon Release 0.1.13，验证 DMG 校验和、只读挂载和应用签名。经用户授权正常停止 3 个托管实例，退出空闲的旧 Core，替换并启动 `~/Applications/DevNook Local.app`。确认 GUI 与 Core 均从新版安装包运行。旧本机包已移入废纸篓。
+- 使用已安装的 devnook-register 2.5.1 和新版 Core 对真实 `hresh-ip-studio` 预检。Git 未配置远端，README 只声明本地工作台，两个链接均无候选并保留空值。重复同步没有可写入项，项目资料、服务、启动方案和页面配置回读一致。
+- 使用新版安装包内置 CLI 和隔离 Core 跑通单项目、指定项目同步和目录批量接入。测试项目的 Git 远端和清单主页可自动识别；直接应用后回读两项成功，省去桌面确认。
+- 本机 DMG 仍输出至 `target/local-install/release/bundle/dmg/DevNook_0.1.13_aarch64.dmg`，共 6,340,029 字节。SHA-256 为 `cb91a7f2c93d68dfd01f5b53bd19490151d6af9681f93687187bef5b0f0324a2`。本机产物和原发行 ARM 包的校验均通过。
+
+### 发布前 README 与官网介绍（2026-12-22）
+
+- 中英文 README 与官网同步说明最近使用排序、项目外部链接、按授权直接保存 AI 配置及可选的桌面审阅。新版能力标为当前源码，以对应发布说明识别公开安装包的能力。
+- 直接运行官网构建和检查脚本。发布清单测试 10 项通过，两种语言的页面标题与 160 个本地链接和资源检查通过。WebKit 与 Chromium 以 320、390、768 和 1280 像素检查两种语言和浅暗主题，核对功能卡与说明截图，走通模拟审阅及示例指令复制。复制接口使用测试替身。
+
 ## DevNook v0.1.14 发布验证（2026-12-22）
 
 - 本版加入最近使用排序、项目仓库和成品主页、自定义项目链接，以及 AI 核实后直接保存。更新 devnook-register 至 2.5.1。桌面可按需审阅；启动和重启服务需要独立确认。
 - Apple Silicon 和 Intel Release 工作区测试各通过 169 项，忽略 5 个既有夹具。前端类型、格式和构建检查通过，120 项前端测试通过。
 - 两份 macOS 12+ DMG 均通过镜像、只读挂载、包内应用签名与 SHA-256 校验。分别使用内置 CLI 和隔离 Core 跑通 14 项 Skill 测试。Intel 在 Apple Silicon 上通过 Rosetta 执行。本次测试未覆盖 Intel 硬件或 macOS 12 真机。
+
+## 存储空间排查与废纸篓清理（2026-12-27）
+
+- `crates/devnook-core/src/disk_usage.rs` 新增只读磁盘空间扫描与安全清理逻辑（零新依赖，复用现有 Core UDS v10 协议，不升级协议版本、不破坏旧 Core）。
+- 只检查已登记项目内的 `.tmp/<item>`、`.deriveddata` 与 `.next/cache`，逐段拒绝符号链接与越界路径；自动保护 `.tmp/handoffs`、`.tmp/goals`、`.tmp/toolchain`、Git 已追踪文件及有活跃托管服务的项目。
+- 清理默认且仅支持「移入废纸篓」（macOS 14+ 优先使用 `/usr/bin/trash`，macOS 12–13 回退 Finder `osascript` 参数数组），执行前绑定内存预览令牌并二次复核路径、修改时间、文件数、逻辑体积、Git 状态及运行中服务，执行前后回读 `statvfs` 系统可用空间。
+- 桌面端新增「存储空间」导航与页面（`apps/desktop/src/DiskUsage.tsx`、`DiskUsagePresentation.ts`、`disk-usage.css`），沿用 `theme.css` 语义变量与中英文 `i18n`；CLI 新增只读入口 `devnook disk scan`。
+- 已验证：`devnook-core` `disk_usage` 单元测试 3 项通过、`devnook-cli` 单元测试 2 项通过、`cargo check --workspace` 通过、`pnpm check` / `pnpm format:check` / `pnpm test:ui`（122 项）/ `pnpm build` 通过，并使用隔离数据目录实测 `./target/debug/devnook disk scan --json`。
+- 未覆盖：原生桌面 GUI 实窗渲染截图、macOS 12–13 的 `osascript` 回退分支、完整 Rust 集成测试套件（169 项）、Release DMG 打包及覆盖已安装应用。
+
+### 存储空间提醒与可配置阈值（2026-12-27）
+
+- 新增本机提醒偏好 `apps/desktop/src/DiskPreferences.ts`（`devnook.diskAlert.v1`，不改 SQLite schema 与 Core UDS v10 协议），支持在设置页「界面偏好 → 存储空间提醒」（`DiskAlertSettings.tsx`）自行配置：闲置提醒天数（默认 7，1–90）、常规最小提醒体积（默认 500 MB，100–20480）、低空间提示阈值（默认 50 GB，10–300）、严重告急阈值（默认 20 GB，5–100 且 ≤ 低空间阈值）与 Dock 角标开关（默认开）。
+- `apps/desktop/src-tauri/src/main.rs` 新增轻量只读命令 `check_disk_volume`（毫秒级 `statvfs`，不扫描项目目录）与 `set_dock_badge`（限定 `main` 窗口）；`tray.rs` 的 `Destination` 增加 `Disk`。
+- 提醒分层落地：侧栏「存储空间」显示 `!`（严重）/ 警告圆点（低空间）/ 普通圆点（闲置可清理）；菜单栏面板（`TrayPanel.tsx`）仅在低于低空间阈值时显示一行提示并可跳转清理页；Dock 图标仅在开启开关且跌破严重阈值时显示 `!`。
+- 已验证：`pnpm format:check`、`pnpm check`、`pnpm test:ui`（123 项通过，含 `disk-preferences.test.mjs` 与 `disk-usage.test.mjs` 扩展用例）、`pnpm build`、`sh ./scripts/rust-local.sh cargo check --workspace` 均通过。
+- 未覆盖：原生桌面 GUI 实窗与 Tray 面板视觉截图验收、macOS Dock 角标实际显示与清空的真机交互核验。
+
+### 存储空间交互收口（2026-12-27）
+
+- 修复设置页数字阈值「打字即钳制」问题（`DiskAlertSettings.tsx` 改用本地草稿，失焦或回车时校验钳制并保存），并补充「闲置提醒在至少扫描一次存储空间后生效」说明。
+- 新增 `open_trash` Tauri 命令（限定 `main` 窗口，固定 `/usr/bin/open ~/.Trash`）；`DiskUsage.tsx` 清理结果横幅新增「打开废纸篓」按钮及可展开的跳过/失败逐项原因明细。
+- 主窗口隐藏至菜单栏期间保持 10 分钟一次的轻量 `statvfs` 检查（可见时 5 分钟），确保 Dock `!` 角标仍能及时更新。
+- ⌘K / ⌃⌘K 快速启动（`Launcher.tsx`）新增「存储空间」直达入口（支持搜索 `存储空间` / `磁盘` / `清理` / `废纸篓` / `storage` / `disk` / `trash` / `cleanup` / `tmp`）。
+- 已验证：`pnpm format:check`、`pnpm check`、`pnpm test:ui`（123 项通过）、`pnpm build`、`sh ./scripts/rust-local.sh cargo check --workspace` 均通过。
+
+### 存储空间功能本机打包与安装（2026-12-27）
+
+- 以 `CARGO_TARGET_DIR=$PWD/target/local-install` 构建 Apple Silicon Release 应用 `0.1.14`：`target/local-install/release/bundle/macos/DevNook.app`（`17.30 MiB`）。
+- 架构为 `arm64`，已执行本机 ad-hoc 签名并通过 `codesign --verify --deep --strict`（未公证，未覆盖正在运行的 `/Applications/DevNook.app` 及其 12 个进程）。
+- 内置 CLI 使用隔离数据目录实测 `disk scan --json` 通过；旧 `~/Applications/DevNook Local.app` 已移入废纸篓，新版安装至 `~/Applications/DevNook Local.app`。
+- 安装前后二进制 SHA-256 一致：`954bd52b64a60bf25a36efc0ae854636663cc249f0cf904f3ad2333553ee672f`。
+
+### 存储空间预览性能与项目分组修复（2026-12-27）
+
+- `crates/devnook-core/src/disk_usage.rs` 与 `ipc.rs` 新增 `disk_last_items` 内存缓存；`prepare_disk_cleanup` 改为 `prepare_from_cached` 仅复核用户选中的条目（不再全盘重扫），并新增单项目批量 `git ls-files -z` 检查、单项目预算 `120_000` 与全局预算 `1_500_000`。
+- 桌面端 `DiskUsage.tsx` 改为默认按项目分组折叠（支持按项目全选/半选、展开查看子项）、默认隐藏 `< 1 MB` 零碎项，并在准备预览时显示转圈与「准备预览…」。
+- 已验证：`devnook-core` `disk_usage` 单元测试 4/4 通过，`pnpm format:check`、`pnpm check`、`pnpm test:ui`（123/123）、`pnpm build` 通过。
+- 重打包安装至 `~/Applications/DevNook Local.app`（`17.32 MiB`，SHA-256 `9a6de72d677953a55d01033aa7d79aac3047e921d55c3cee68e8c7bd01b941e2`），已无缝切换重启新 GUI（PID `77318`），11 个运行中的 Core / worker 进程保持不变。
+
+### 废纸篓确认弹窗与 AI 指令精简（2026-12-27）
+
+- 修复「确认移入废纸篓」弹窗样式（`DiskUsage.tsx`、`disk-usage.css`），接入标准 `.modal-body` / `.modal-actions` 布局与汇总条、副标题及文件数右对齐。
+- 核实 `skills/devnook-register/SKILL.md` 已涵盖预检/直接保存/回读流程后，精简前端提示词：`AiRegistration.ts` 从 6 个 Tab 收敛为 3 个（`当前项目` / `批量接入` / `多项目同步`），移除外露的 `--apply --plan-id`、`--dry-run`、`--inspect-projects -`、`--batch -`、`--sync -` 等内部参数；`ServicePresentation.ts` 的 `projectServiceDiscoveryPrompt` 精简为 1 句人话（含项目名、路径与现有服务数），`ServicesPage.tsx` 提示与链接文案同步简化。
+- 已验证：`pnpm format:check`、`pnpm check`、`pnpm test:ui`（123/123，含更新后的 `ai-registration.test.mjs` 与 `service-presentation.test.mjs`）、`pnpm build` 均通过。
+- 重打包安装至 `~/Applications/DevNook Local.app`（`17.32 MiB`，SHA-256 `dd9c9d9486a4e0ead9a8015df8d64754f75f22d1d408ab7088065ae1f5dfce85`），已无缝切换重启新 GUI（PID `15884`），11 个运行中的 Core / worker 进程保持不变。

@@ -1,6 +1,7 @@
 pub mod access;
 pub mod background_tasks;
 pub mod browser;
+pub mod disk_usage;
 pub mod external_service;
 pub mod health;
 pub mod ide;

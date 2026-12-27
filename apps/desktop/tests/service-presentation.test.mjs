@@ -677,7 +677,7 @@ test('failure diagnostic prompt prioritizes stderr, redacts secrets, and guides 
   initializeLanguage('zh-CN');
 });
 
-test('projectServiceDiscoveryPrompt includes existing services to avoid duplicates and supports empty and en-US states', () => {
+test('projectServiceDiscoveryPrompt stays concise and supports empty and en-US states', () => {
   initializeLanguage('zh-CN');
   const targetProject = {
     id: 'proj-guide',
@@ -696,30 +696,20 @@ test('projectServiceDiscoveryPrompt includes existing services to avoid duplicat
     },
   ];
   const promptZh = projectServiceDiscoveryPrompt({ project: targetProject, services: existing });
-  assert.ok(promptZh.includes('project: shiyan-parents-guide (/Users/dev/shiyan-parents-guide)'));
-  assert.ok(promptZh.includes('project_id: "proj-guide"'));
-  assert.ok(promptZh.includes('DevNook 中已登记的服务（请保留，不要重复创建）：'));
-  assert.ok(
-    promptZh.includes(
-      '- frontend (service_id: "svc-fe", cwd: ./frontend, command: npm "run" "dev", ports: 3062)',
-    ),
-  );
-  assert.ok(promptZh.includes('--dry-run'));
-  assert.ok(promptZh.includes('--inspect'));
-  assert.ok(promptZh.includes('--apply --plan-id'));
-  assert.ok(promptZh.includes('不要读取 .env'));
+  assert.ok(promptZh.includes('devnook-register'));
+  assert.ok(promptZh.includes('shiyan-parents-guide（/Users/dev/shiyan-parents-guide）'));
+  assert.ok(promptZh.includes('保留已有 1 个服务配置'));
+  assert.doesNotMatch(promptZh, /--dry-run|--inspect|--apply|project_id:/);
 
   const emptyZh = projectServiceDiscoveryPrompt({ project: targetProject, services: [] });
-  assert.ok(emptyZh.includes('DevNook 中当前尚未登记任何服务。'));
-  assert.ok(!emptyZh.includes('DevNook 中已登记的服务'));
+  assert.ok(emptyZh.includes('接入项目 shiyan-parents-guide（/Users/dev/shiyan-parents-guide）'));
+  assert.ok(!emptyZh.includes('保留已有'));
 
   initializeLanguage('en-US');
   const promptEn = projectServiceDiscoveryPrompt({ project: targetProject, services: existing });
-  assert.ok(promptEn.includes('Use devnook-register to complete the local service configurations'));
-  assert.ok(promptEn.includes('Services already registered in DevNook'));
-  assert.ok(promptEn.includes('--dry-run'));
-  assert.ok(promptEn.includes('--inspect'));
-  assert.ok(promptEn.includes('--apply --plan-id'));
+  assert.ok(promptEn.includes('Use devnook-register to fill missing local services'));
+  assert.ok(promptEn.includes('keeping all 1 existing services'));
+  assert.doesNotMatch(promptEn, /--dry-run|--inspect|--apply|project_id:/);
   initializeLanguage('zh-CN');
 });
 
